@@ -38,6 +38,7 @@
 #include "calmwm.h"
 
 static void	 xev_handle_maprequest(XEvent *);
+static void	 xev_handle_mapnotify(XEvent *);
 static void	 xev_handle_unmapnotify(XEvent *);
 static void	 xev_handle_destroynotify(XEvent *);
 static void	 xev_handle_configurerequest(XEvent *);
@@ -54,6 +55,7 @@ static void	 xev_handle_expose(XEvent *);
 
 void		(*xev_handlers[LASTEvent])(XEvent *) = {
 			[MapRequest] = xev_handle_maprequest,
+			[MapNotify] = xev_handle_mapnotify,
 			[UnmapNotify] = xev_handle_unmapnotify,
 			[DestroyNotify] = xev_handle_destroynotify,
 			[ConfigureRequest] = xev_handle_configurerequest,
@@ -94,6 +96,27 @@ xev_handle_maprequest(XEvent *ee)
 
 	if ((cc != NULL) && (!(cc->flags & CLIENT_IGNORE)))
 		client_ptr_warp(cc);
+}
+
+static void
+xev_handle_mapnotify(XEvent *ee)
+{
+	XMapEvent		*e = &ee->xmap;
+	struct screen_ctx	*sc;
+	unsigned int		 i;
+
+	if (e->send_event || !e->override_redirect ||
+	    (sc = screen_find(e->event)) == NULL)
+		return;
+
+	/* Promote a remapped popup or evict the oldest entry. */
+	for (i = 0; i < nitems(sc->recent_popups) - 1; i++)
+		if (sc->recent_popups[i] == e->window ||
+		    sc->recent_popups[i] == None)
+			break;
+	memmove(sc->recent_popups + 1, sc->recent_popups,
+	    i * sizeof(sc->recent_popups[0]));
+	sc->recent_popups[0] = e->window;
 }
 
 static void
@@ -175,6 +198,8 @@ xev_handle_configurerequest(XEvent *ee)
 		wc.width = cc->geom.w;
 		wc.height = cc->geom.h;
 		wc.border_width = cc->bwidth;
+
+		client_clamp_stacking(cc, &e->value_mask, &wc);
 
 		XConfigureWindow(X_Dpy, cc->win, e->value_mask, &wc);
 		client_config(cc);

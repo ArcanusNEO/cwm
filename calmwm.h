@@ -186,6 +186,7 @@ struct client_ctx {
 #define CLIENT_SKIP_PAGER		0x4000
 #define CLIENT_SKIP_TASKBAR		0x8000
 #define CLIENT_NOINPUT			0x10000
+#define CLIENT_ABOVE			0x20000
 
 #define CLIENT_SKIP_CYCLE		(CLIENT_HIDDEN | CLIENT_IGNORE | \
 					 CLIENT_SKIP_TASKBAR | CLIENT_SKIP_PAGER)
@@ -251,6 +252,7 @@ struct screen_ctx {
 	} prop;
 	XftColor		 xftcolor[CWM_COLOR_NITEMS];
 	XftFont			*xftfont;
+	Window			 recent_popups[4]; /* most recently mapped first */
 };
 TAILQ_HEAD(screen_q, screen_ctx);
 
@@ -401,7 +403,7 @@ enum ewmh {
 	_NET_WM_DESKTOP,
 	_NET_CLOSE_WINDOW,
 	_NET_WM_STATE,
-#define	_NET_WM_STATES_NITEMS	9
+#define	_NET_WM_STATES_NITEMS	10
 	_NET_WM_STATE_STICKY,
 	_NET_WM_STATE_MAXIMIZED_VERT,
 	_NET_WM_STATE_MAXIMIZED_HORZ,
@@ -410,6 +412,7 @@ enum ewmh {
 	_NET_WM_STATE_DEMANDS_ATTENTION,
 	_NET_WM_STATE_SKIP_PAGER,
 	_NET_WM_STATE_SKIP_TASKBAR,
+	_NET_WM_STATE_ABOVE,
 	_CWM_WM_STATE_FREEZE,
 	EWMH_NITEMS
 };
@@ -428,6 +431,8 @@ extern struct conf			 Conf;
 void			 usage(void);
 
 void			 client_apply_sizehints(struct client_ctx *);
+void			 client_clamp_stacking(struct client_ctx *,
+			     unsigned long *, XWindowChanges *);
 void			 client_close(struct client_ctx *);
 void			 client_config(struct client_ctx *);
 struct client_ctx	*client_current(struct screen_ctx *);
@@ -458,6 +463,7 @@ int			 client_snapcalc(int, int, int, int, int);
 void			 client_toggle_hidden(struct client_ctx *);
 void			 client_toggle_hmaximize(struct client_ctx *);
 void			 client_toggle_fullscreen(struct client_ctx *);
+void			 client_toggle_above(struct client_ctx *);
 void			 client_toggle_freeze(struct client_ctx *);
 void			 client_toggle_maximize(struct client_ctx *);
 void			 client_toggle_skip_pager(struct client_ctx *);
@@ -530,6 +536,7 @@ void			 kbfunc_client_close(void *, struct cargs *);
 void			 kbfunc_client_lower(void *, struct cargs *);
 void			 kbfunc_client_raise(void *, struct cargs *);
 void			 kbfunc_client_hide(void *, struct cargs *);
+void			 kbfunc_client_toggle_above(void *, struct cargs *);
 void			 kbfunc_client_toggle_freeze(void *, struct cargs *);
 void			 kbfunc_client_toggle_sticky(void *, struct cargs *);
 void			 kbfunc_client_toggle_fullscreen(void *,

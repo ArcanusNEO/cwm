@@ -116,13 +116,20 @@ group_restack(struct group_ctx *gc)
 {
 	struct screen_ctx	*sc = gc->sc;
 	struct client_ctx	*cc, **cclist;
-	Window			*winlist;
-	int			 i, n = 0, count = 0;
+	Window			*wins, *winlist, w0, w1;
+	Window			 lowest_above = None;
+	Window			 highest_above = None;
+	XWindowChanges		 wc;
+	unsigned int		 ntree, i;
+	int			 j, n = 0, nabove = 0, na = 0, nn = 0;
+	int			 seen_top = 0, top_below = 0;
 
 	TAILQ_FOREACH(cc, &sc->clientq, entry) {
 		if (!group_restackable(gc, cc))
 			continue;
 		n++;
+		if (cc->flags & CLIENT_ABOVE)
+			nabove++;
 	}
 	if (n == 0)
 		return;
@@ -130,16 +137,67 @@ group_restack(struct group_ctx *gc)
 	cclist = xreallocarray(NULL, n, sizeof(*cclist));
 	winlist = xreallocarray(NULL, n, sizeof(*winlist));
 
+	/* Above windows first, then the normal ones, each top to bottom. */
 	TAILQ_FOREACH(cc, &sc->clientq, entry) {
-		if (group_restackable(gc, cc))
-			group_insert_sorted(cclist, &count, cc);
+		if (!group_restackable(gc, cc))
+			continue;
+		if (cc->flags & CLIENT_ABOVE)
+			group_insert_sorted(cclist, &na, cc);
+		else
+			group_insert_sorted(cclist + nabove, &nn, cc);
 	}
-	for (i = 0; i < n; i++)
-		winlist[i] = cclist[i]->win;
-	if (cclist[0]->flags & CLIENT_HIDDEN)
-		XRaiseWindow(X_Dpy, winlist[0]);
-	if (n > 1)
-		XRestackWindows(X_Dpy, winlist, n);
+	for (j = 0; j < n; j++)
+		winlist[j] = cclist[j]->win;
+
+	/* Use other groups' visible above windows only as anchors. */
+	if (XQueryTree(X_Dpy, sc->rootwin, &w0, &w1, &wins, &ntree)) {
+		for (i = 0; i < ntree; i++) {
+			if (na > 0 && wins[i] == winlist[0])
+				seen_top = 1;
+			if ((cc = client_find(wins[i])) == NULL ||
+			    cc->gc == gc || !(cc->flags & CLIENT_ABOVE) ||
+			    (cc->flags & CLIENT_HIDDEN))
+				continue;
+			if (lowest_above == None)
+				lowest_above = cc->win;
+			if (na == 0)
+				break;
+			highest_above = cc->win;
+			if (seen_top)
+				top_below = 1;
+		}
+		XFree(wins);
+	}
+
+	if (na > 0) {
+		if (top_below) {
+			wc.sibling = highest_above;
+			wc.stack_mode = Above;
+			XConfigureWindow(X_Dpy, winlist[0],
+			    CWSibling | CWStackMode, &wc);
+		} else if (highest_above == None &&
+		    (cclist[0]->flags & CLIENT_HIDDEN))
+			XRaiseWindow(X_Dpy, winlist[0]);
+		if (na > 1)
+			XRestackWindows(X_Dpy, winlist, na);
+	}
+
+	if (nn > 0) {
+		/* A visible normal window is already below every above one. */
+		if (cclist[na]->flags & CLIENT_HIDDEN) {
+			if (lowest_above == None && na > 0)
+				lowest_above = winlist[na - 1];
+			if (lowest_above != None) {
+				wc.sibling = lowest_above;
+				wc.stack_mode = Below;
+				XConfigureWindow(X_Dpy, winlist[na],
+				    CWSibling | CWStackMode, &wc);
+			} else
+				XRaiseWindow(X_Dpy, winlist[na]);
+		}
+		if (nn > 1)
+			XRestackWindows(X_Dpy, winlist + na, nn);
+	}
 
 	free(cclist);
 	free(winlist);

@@ -388,6 +388,17 @@ kbfunc_client_toggle_sticky(void *ctx, struct cargs *cargs)
 }
 
 void
+kbfunc_client_toggle_above(void *ctx, struct cargs *cargs)
+{
+	struct client_ctx	*cc = ctx;
+
+	if (cc->flags & CLIENT_IGNORE)
+		return;
+
+	client_toggle_above(cc);
+}
+
+void
 kbfunc_client_toggle_fullscreen(void *ctx, struct cargs *cargs)
 {
 	client_toggle_fullscreen(ctx);

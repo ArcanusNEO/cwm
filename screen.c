@@ -54,6 +54,7 @@ screen_init(int which)
 	sc->cycling = 0;
 	sc->focus_serial = 0;
 	sc->hideall = 0;
+	memset(sc->recent_popups, 0, sizeof(sc->recent_popups));
 
 	conf_screen(sc);
 
@@ -126,6 +127,12 @@ screen_scan(struct screen_ctx *sc)
 	free(visited);
 	free(path);
 
+	/* Existing windows were mapped in place; retain order within each layer. */
+	for (i = 0; i < nwins; i++) {
+		if ((cc = client_find(wins[i])) != NULL &&
+		    (cc->flags & CLIENT_ABOVE) && !(cc->flags & CLIENT_HIDDEN))
+			client_raise(cc);
+	}
 	XFree(wins);
 	if ((cc = client_find(cwin)) != NULL)
 		client_set_active(cc, CurrentTime);

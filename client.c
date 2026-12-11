@@ -33,6 +33,12 @@
 
 static void			 client_apply_geom(struct client_ctx *);
 static void			 client_class_hint(struct client_ctx *);
+static int			 client_geom_overlap(struct geom *, struct geom *);
+static int			 client_has_above(struct screen_ctx *);
+static struct client_ctx	*client_highest_normal(struct screen_ctx *);
+static struct client_ctx	*client_lowest_above(struct screen_ctx *);
+static int			 client_recent_popup_geom(struct screen_ctx *,
+				     Window, struct geom *);
 static void			 client_ignore_transients(struct client_ctx *);
 static void			 client_read_transient(struct client_ctx *);
 static void			 client_set_visibility(struct client_ctx *, int);
@@ -359,6 +365,18 @@ client_toggle_sticky(struct client_ctx *cc)
 }
 
 void
+client_toggle_above(struct client_ctx *cc)
+{
+	/* Change only this window's layer, even if it covers an open dialog. */
+	cc->flags ^= CLIENT_ABOVE;
+
+	if (!(cc->flags & CLIENT_HIDDEN))
+		client_raise(cc);
+
+	xu_ewmh_set_net_wm_state(cc);
+}
+
+void
 client_toggle_fullscreen(struct client_ctx *cc)
 {
 	struct screen_ctx	*sc = cc->sc;
@@ -570,16 +588,288 @@ client_move(struct client_ctx *cc)
 	client_config(cc);
 }
 
+static int
+client_has_above(struct screen_ctx *sc)
+{
+	struct client_ctx	*cc;
+
+	TAILQ_FOREACH(cc, &sc->clientq, entry) {
+		if ((cc->flags & CLIENT_ABOVE) &&
+		    !(cc->flags & CLIENT_HIDDEN))
+			return 1;
+	}
+	return 0;
+}
+
+static struct client_ctx *
+client_lowest_above(struct screen_ctx *sc)
+{
+	Window			*wins, w0, w1;
+	struct client_ctx	*cc = NULL;
+	unsigned int		 nwins, i;
+
+	if (!XQueryTree(X_Dpy, sc->rootwin, &w0, &w1, &wins, &nwins))
+		return NULL;
+
+	for (i = 0; i < nwins; i++) {
+		if ((cc = client_find(wins[i])) == NULL)
+			continue;
+		if ((cc->flags & CLIENT_ABOVE) &&
+		    !(cc->flags & CLIENT_HIDDEN))
+			break;
+	}
+	XFree(wins);
+
+	return((i < nwins) ? cc : NULL);
+}
+
+static struct client_ctx *
+client_highest_normal(struct screen_ctx *sc)
+{
+	Window			*wins, w0, w1;
+	struct client_ctx	*cc = NULL;
+	unsigned int		 nwins, i;
+
+	if (!XQueryTree(X_Dpy, sc->rootwin, &w0, &w1, &wins, &nwins))
+		return NULL;
+
+	for (i = nwins; i > 0; i--) {
+		if ((cc = client_find(wins[i - 1])) == NULL)
+			continue;
+		if (!(cc->flags & (CLIENT_ABOVE | CLIENT_HIDDEN)))
+			break;
+	}
+	XFree(wins);
+
+	return((i > 0) ? cc : NULL);
+}
+
 void
 client_lower(struct client_ctx *cc)
 {
+	struct client_ctx	*normal;
+	XWindowChanges		 wc;
+
+	if ((cc->flags & CLIENT_ABOVE) &&
+	    (normal = client_highest_normal(cc->sc)) != NULL) {
+		wc.sibling = normal->win;
+		wc.stack_mode = Above;
+		XConfigureWindow(X_Dpy, cc->win, CWSibling | CWStackMode, &wc);
+		return;
+	}
+
 	XLowerWindow(X_Dpy, cc->win);
 }
 
 void
 client_raise(struct client_ctx *cc)
 {
+	struct client_ctx	*above;
+	XWindowChanges		 wc;
+
+	if (cc->flags & CLIENT_ABOVE) {
+		XRaiseWindow(X_Dpy, cc->win);
+		return;
+	}
+
+	if (client_has_above(cc->sc) &&
+	    (above = client_lowest_above(cc->sc)) != NULL) {
+		wc.sibling = above->win;
+		wc.stack_mode = Below;
+		XConfigureWindow(X_Dpy, cc->win, CWSibling | CWStackMode, &wc);
+		return;
+	}
+
 	XRaiseWindow(X_Dpy, cc->win);
+}
+
+static int
+client_geom_overlap(struct geom *a, struct geom *b)
+{
+	return(a->x < b->x + b->w && b->x < a->x + a->w &&
+	    a->y < b->y + b->h && b->y < a->y + a->h);
+}
+
+static int
+client_recent_popup_geom(struct screen_ctx *sc, Window win, struct geom *g)
+{
+	XWindowAttributes	 wa;
+	unsigned int		 i;
+
+	for (i = 0; i < nitems(sc->recent_popups); i++) {
+		if (sc->recent_popups[i] == None)
+			break;
+		if (sc->recent_popups[i] != win)
+			continue;
+		/* The popup may have moved or unmapped since MapNotify. */
+		if (!XGetWindowAttributes(X_Dpy, win, &wa) ||
+		    !wa.override_redirect || wa.map_state != IsViewable)
+			return 0;
+		g->x = wa.x;
+		g->y = wa.y;
+		g->w = wa.width + 2 * wa.border_width;
+		g->h = wa.height + 2 * wa.border_width;
+		return 1;
+	}
+	return 0;
+}
+
+void
+client_clamp_stacking(struct client_ctx *cc, unsigned long *mask,
+    XWindowChanges *wc)
+{
+	Window			*wins, w0, w1;
+	XWindowAttributes	 wa;
+	struct client_ctx	*ci, *sc_ci = NULL, *low = NULL, *high = NULL;
+	struct geom		 g, cg, sg;
+	unsigned int		 nwins, i;
+	int			 above = (cc->flags & CLIENT_ABOVE) != 0;
+	int			 sib = (*mask & CWSibling) != 0;
+	int			 mode, cond;
+	int			 seen = 0, k = 0, p;
+	int			 sk = -1, sabove = 0, svis = 0;
+	int			 lowk = -1, highk = -1;
+	int			 occluded = 0, occludes = 0;
+
+	if (!(*mask & CWStackMode))
+		return;
+	mode = wc->stack_mode;
+	cond = (mode == TopIf || mode == BottomIf || mode == Opposite);
+
+	/* Nothing to clamp if the layer cannot change. */
+	if (!above && (mode == BottomIf || (mode == Below && !sib) ||
+	    !client_has_above(cc->sc)))
+		return;
+	if (above && (mode == TopIf || (mode == Above && !sib)))
+		return;
+	if (cond && (cc->flags & CLIENT_HIDDEN))
+		return;
+
+	g.x = wc->x;
+	g.y = wc->y;
+	g.w = wc->width + 2 * wc->border_width;
+	g.h = wc->height + 2 * wc->border_width;
+
+	if (!XQueryTree(X_Dpy, cc->sc->rootwin, &w0, &w1, &wins, &nwins))
+		return;
+	for (i = 0; i < nwins; i++) {
+		if (wins[i] == cc->win) {
+			seen = 1;
+			continue;
+		}
+		ci = client_find(wins[i]);
+		if (sib && wins[i] == wc->sibling) {
+			sk = k;
+			sabove = seen;
+			sc_ci = ci;
+		}
+		if (ci != NULL && !(ci->flags & CLIENT_HIDDEN)) {
+			if ((ci->flags & CLIENT_ABOVE) && low == NULL) {
+				low = ci;
+				lowk = k;
+			}
+			if (!(ci->flags & CLIENT_ABOVE)) {
+				high = ci;
+				highk = k;
+			}
+		}
+		k++;
+
+		if (!cond || sib)
+			continue;
+		if (seen) {
+			if (occluded || mode == BottomIf)
+				continue;
+		} else if (occludes || mode == TopIf || !above)
+			continue; /* Normal windows can pass BottomIf to X. */
+
+		if (ci != NULL) {
+			if (ci->flags & CLIENT_HIDDEN)
+				continue;
+			cg = ci->geom;
+			cg.w += 2 * ci->bwidth;
+			cg.h += 2 * ci->bwidth;
+		} else if (!client_recent_popup_geom(cc->sc, wins[i], &cg))
+			continue;
+
+		if (client_geom_overlap(&g, &cg)) {
+			if (seen)
+				occluded = 1;
+			else
+				occludes = 1;
+		}
+	}
+	XFree(wins);
+
+	if (sib && sk == -1)
+		return;
+
+	if (cond) {
+		if ((!above && low == NULL) || (above && high == NULL))
+			return;
+		if (sib) {
+			if (sc_ci != NULL) {
+				svis = !(sc_ci->flags & CLIENT_HIDDEN);
+				sg.x = sc_ci->geom.x;
+				sg.y = sc_ci->geom.y;
+				sg.w = sc_ci->geom.w + 2 * sc_ci->bwidth;
+				sg.h = sc_ci->geom.h + 2 * sc_ci->bwidth;
+			} else if (XGetWindowAttributes(X_Dpy, wc->sibling,
+			    &wa)) {
+				svis = (wa.map_state == IsViewable);
+				sg.x = wa.x;
+				sg.y = wa.y;
+				sg.w = wa.width + 2 * wa.border_width;
+				sg.h = wa.height + 2 * wa.border_width;
+			}
+			if (!svis)
+				return;
+			if (client_geom_overlap(&g, &sg)) {
+				occluded = sabove;
+				occludes = !sabove;
+			}
+		}
+
+		switch (mode) {
+		case TopIf:
+			mode = occluded ? Above : -1;
+			break;
+		case BottomIf:
+			mode = occludes ? Below : -1;
+			break;
+		case Opposite:
+			if (occluded)
+				mode = Above;
+			else if (!above) {
+				wc->stack_mode = BottomIf;
+				return;
+			} else
+				mode = occludes ? Below : -1;
+			break;
+		}
+		if (mode == -1) {
+			*mask &= ~(CWSibling | CWStackMode);
+			return;
+		}
+		*mask &= ~CWSibling;
+		wc->stack_mode = mode;
+		sib = 0;
+	}
+
+	if (sib)
+		p = (mode == Above) ? sk + 1 : sk;
+	else
+		p = (mode == Above) ? k : 0;
+
+	if (!above && low != NULL && lowk < p) {
+		wc->sibling = low->win;
+		wc->stack_mode = Below;
+		*mask |= CWSibling;
+	} else if (above && high != NULL && highk >= p) {
+		wc->sibling = high->win;
+		wc->stack_mode = Above;
+		*mask |= CWSibling;
+	}
 }
 
 void
