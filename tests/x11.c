@@ -289,6 +289,8 @@ static void
 focus_and_geometry(void)
 {
 	Window a = window(30, 1), b = window(350, 0);
+	Atom vert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
+	Atom full = atom("_NET_WM_STATE_FULLSCREEN");
 
 	XMapWindow(dpy, a);
 	XMapWindow(dpy, b);
@@ -301,6 +303,14 @@ focus_and_geometry(void)
 	XUngrabPointer(dpy, CurrentTime);
 	settle();
 	CHECK(item(root, active, 0) == a);
+
+	send(a, state, 1, vert, None);
+	send(a, state, 1, full, None);
+	settle();
+	XSetWindowBorderWidth(dpy, a, 9);
+	send(a, state, 0, full, None);
+	settle();
+	CHECK(attrs(a).height == 582 && attrs(a).border_width == 9);
 	XDestroyWindow(dpy, b);
 	XDestroyWindow(dpy, a);
 	settle();

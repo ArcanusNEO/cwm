@@ -149,6 +149,7 @@ struct client_ctx {
 	Colormap		 colormap;
 	int			 bwidth; /* border width */
 	int			 obwidth; /* original border width */
+	int			 sbwidth; /* border width when not maximized */
 	struct geom		 geom, savegeom, fullgeom;
 	struct {
 		long		 flags;	/* defined hints */
@@ -453,6 +454,7 @@ void			 client_ptr_inbound(struct client_ctx *, int);
 void			 client_ptr_save(struct client_ctx *);
 void			 client_ptr_warp(struct client_ctx *);
 void			 client_raise(struct client_ctx *);
+unsigned int		 client_refit_axis(struct client_ctx *);
 void			 client_remove(struct client_ctx *);
 void			 client_resize(struct client_ctx *, int);
 int			 client_set_active(struct client_ctx *, Time);
