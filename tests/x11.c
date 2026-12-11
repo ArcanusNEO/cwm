@@ -16,7 +16,7 @@
 
 static Display *dpy;
 static Window root, fence;
-static Atom state, hidden, active, clients, stack;
+static Atom state, hidden, desktop, group, active, clients, stack;
 
 static Atom
 atom(const char *name)
@@ -393,7 +393,6 @@ static void
 group_bindings(void)
 {
 	Window w = window(30, 1);
-	Atom group = atom("_NET_WM_DESKTOP");
 
 	XMapWindow(dpy, w);
 	settle();
@@ -597,10 +596,35 @@ screens(void)
 }
 
 static void
+stacking(void)
+{
+	Window a = window(30, 1), b = window(350, 1);
+	unsigned long one = 1;
+
+	XChangeProperty(dpy, a, group, XA_CARDINAL, 32, PropModeReplace,
+	    (unsigned char *)&one, 1);
+	XChangeProperty(dpy, b, group, XA_CARDINAL, 32, PropModeReplace,
+	    (unsigned char *)&one, 1);
+	XMapWindow(dpy, a);
+	XMapWindow(dpy, b);
+	settle();
+	send(a, state, 1, atom("_NET_WM_STATE_STICKY"), None);
+	XRaiseWindow(dpy, a);
+	send(root, desktop, 2, None, None);
+	send(root, desktop, 1, None, None);
+	settle();
+	CHECK(attrs(b).map_state == IsViewable);
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
+	settle();
+}
+
+static void
 visibility(void)
 {
 	Window wins[2];
 	Atom atoms[70];
+	unsigned long one = 1;
 	int i, j;
 
 	for (j = 0; j < 70; j++)
@@ -610,9 +634,29 @@ visibility(void)
 		atoms[69] = XA_PRIMARY + i;
 		XChangeProperty(dpy, wins[i], state, XA_ATOM, 32, PropModeReplace,
 		    (unsigned char *)atoms, 70);
+		XChangeProperty(dpy, wins[i], group, XA_CARDINAL, 32,
+		    PropModeReplace, (unsigned char *)&one, 1);
 		XMapWindow(dpy, wins[i]);
 	}
 	settle();
+	send(root, desktop, 2, None, None);
+	settle();
+	for (i = 0; i < 2; i++) {
+		CHECK(attrs(wins[i]).map_state == IsUnmapped);
+		CHECK(item(wins[i], state, 70) == hidden);
+	}
+	/* Queue the next switch before cwm receives its own UnmapNotify. */
+	XGrabServer(dpy);
+	send(root, desktop, 1, None, None);
+	send(root, desktop, 2, None, None);
+	send(root, desktop, 1, None, None);
+	XUngrabServer(dpy);
+	settle();
+	for (i = 0; i < 2; i++) {
+		CHECK(attrs(wins[i]).map_state == IsViewable);
+		CHECK(item(wins[i], state, 69) == XA_PRIMARY + i);
+		CHECK(item(wins[i], state, 70) == None);
+	}
 	send(wins[0], state, 1, hidden, None);
 	settle();
 	CHECK(item(wins[0], state, 70) == None);
@@ -639,6 +683,8 @@ main(void)
 	fence = window(0, 0);
 	state = atom("_NET_WM_STATE");
 	hidden = atom("_NET_WM_STATE_HIDDEN");
+	desktop = atom("_NET_CURRENT_DESKTOP");
+	group = atom("_NET_WM_DESKTOP");
 	active = atom("_NET_ACTIVE_WINDOW");
 	clients = atom("_NET_CLIENT_LIST");
 	stack = atom("_NET_CLIENT_LIST_STACKING");
@@ -649,6 +695,7 @@ main(void)
 	focus_and_geometry();
 	no_input();
 	screens();
+	stacking();
 	restart_focus();
 	maximize_after_move();
 	oversized_placement();

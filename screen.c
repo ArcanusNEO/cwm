@@ -94,7 +94,7 @@ screen_scan(struct screen_ctx *sc)
 	Window			*wins, w0, w1, rwin, cwin;
 	Window			 trans, *path;
 	unsigned char		*visited;
-	unsigned int		 nwins, i, j, n, mask;
+	unsigned int		 nwins, i, j, n, mask, s = 0;
 	int			 rx, ry, wx, wy;
 
 	XQueryPointer(X_Dpy, sc->rootwin, &rwin, &cwin,
@@ -129,6 +129,13 @@ screen_scan(struct screen_ctx *sc)
 	free(visited);
 	free(path);
 
+	/* Remember the tree order on restart, including hidden groups. */
+	for (i = 0; i < nwins; i++) {
+		if ((cc = client_find(wins[i])) == NULL)
+			continue;
+		/* Seed the ranks of groups that start out hidden. */
+		cc->stackingorder = s++;
+	}
 	XFree(wins);
 	if ((cc = client_find(cwin)) != NULL && !(cc->flags & CLIENT_IGNORE))
 		client_set_active(cc, CurrentTime);
@@ -153,13 +160,31 @@ screen_updatestackingorder(struct screen_ctx *sc)
 	Window			*wins, w0, w1;
 	struct client_ctx	*cc;
 	unsigned int		 nwins, i, s;
+	int			 hidden[Conf.ngroups], g;
 
 	if (XQueryTree(X_Dpy, sc->rootwin, &w0, &w1, &wins, &nwins)) {
+		/* Check each group's visibility at most once per snapshot. */
+		for (g = 0; g < Conf.ngroups; g++)
+			hidden[g] = -1;
 		for (s = 0, i = 0; i < nwins; i++) {
-			/* Skip hidden windows */
-			if ((cc = client_find(wins[i])) == NULL ||
-			    cc->flags & CLIENT_HIDDEN)
+			if ((cc = client_find(wins[i])) == NULL)
 				continue;
+			/*
+			 * Rank iconified clients with their visible peers.
+			 * Hidden groups retain their order, sticky windows
+			 * included.
+			 */
+			if (cc->gc &&
+			    (cc->flags & (CLIENT_HIDDEN | CLIENT_STICKY))) {
+				g = cc->gc->num;
+				if (hidden[g] == -1)
+					hidden[g] =
+					    group_holds_only_hidden(cc->gc);
+				if (hidden[g]) {
+					s++;
+					continue;
+				}
+			}
 
 			cc->stackingorder = s++;
 		}
