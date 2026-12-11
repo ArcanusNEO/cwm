@@ -106,10 +106,15 @@ xev_handle_unmapnotify(XEvent *ee)
 
 	if ((cc = client_find(e->window)) != NULL) {
 		if (e->send_event) {
+			if (e->event != cc->sc->rootwin)
+				return;
 			xu_set_wm_state(cc->win, WithdrawnState);
+			client_remove(cc);
 		} else {
-			if (!(cc->flags & CLIENT_HIDDEN))
+			if (!(cc->flags & CLIENT_HIDDEN)) {
+				xu_set_wm_state(cc->win, WithdrawnState);
 				client_remove(cc);
+			}
 		}
 	}
 }
