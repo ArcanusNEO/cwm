@@ -16,7 +16,7 @@
 
 static Display *dpy;
 static Window root, fence;
-static Atom active;
+static Atom active, clients, stack;
 
 static Atom
 atom(const char *name)
@@ -208,6 +208,7 @@ focus_and_geometry(void)
 	XDestroyWindow(dpy, b);
 	XDestroyWindow(dpy, a);
 	settle();
+	CHECK(item(root, clients, 0) == None && item(root, stack, 0) == None);
 }
 
 int
@@ -221,6 +222,8 @@ main(void)
 		usleep(1000);
 	fence = window(0, 0);
 	active = atom("_NET_ACTIVE_WINDOW");
+	clients = atom("_NET_CLIENT_LIST");
+	stack = atom("_NET_CLIENT_LIST_STACKING");
 	window_menus();
 	focus_and_geometry();
 	restart_binding();
