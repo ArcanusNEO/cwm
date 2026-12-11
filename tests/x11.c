@@ -172,6 +172,25 @@ oversized_placement(void)
 }
 
 static void
+tile_at_edge(void)
+{
+	Window a = window(-1, 1), b = window(400, 1);
+
+	/* The peer's center is on this monitor despite its negative X. */
+	XMapWindow(dpy, a);
+	XMapWindow(dpy, b);
+	settle();
+	CHECK(attrs(a).x == -1 && focused(b));
+	key(XK_F3, 0);
+	CHECK(attrs(b).x == 0 && attrs(b).width == 397);
+	CHECK(attrs(a).x == 403 && attrs(a).width == 391);
+	CHECK(attrs(a).height == 594 && attrs(b).height == 594);
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
+	settle();
+}
+
+static void
 cycle_and_reactivate(void)
 {
 	Window a = window(30, 1), b = window(300, 1);
@@ -321,6 +340,7 @@ focus_and_geometry(void)
 	Window a = window(30, 1), b = window(350, 0);
 	Atom vert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
 	Atom full = atom("_NET_WM_STATE_FULLSCREEN");
+	Atom freeze = atom("_CWM_WM_STATE_FREEZE");
 
 	XMapWindow(dpy, a);
 	XMapWindow(dpy, b);
@@ -341,6 +361,12 @@ focus_and_geometry(void)
 	send(a, state, 0, full, None);
 	settle();
 	CHECK(attrs(a).height == 582 && attrs(a).border_width == 9);
+	send(a, state, 1, freeze, None);
+	key(XK_F1, 0);
+	CHECK(attrs(a).width == 150 && attrs(b).height == 100);
+	send(a, state, 0, freeze, None);
+	key(XK_F1, 0);
+	CHECK(attrs(a).width == 782 && attrs(b).height != 100);
 	XDestroyWindow(dpy, b);
 	XDestroyWindow(dpy, a);
 	settle();
@@ -426,6 +452,7 @@ main(void)
 	screens();
 	restart_binding();
 	oversized_placement();
+	tile_at_edge();
 	visibility();
 	XCloseDisplay(dpy);
 	puts("X11 checks passed");
