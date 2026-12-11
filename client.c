@@ -474,6 +474,8 @@ client_resize(struct client_ctx *cc, int reset)
 {
 	if (reset) {
 		cc->bwidth = cc->sbwidth;
+		if (cc->flags & CLIENT_FULLSCREEN)
+			cc->flags &= ~(CLIENT_FULLSCREEN | CLIENT_FREEZE);
 		cc->flags &= ~CLIENT_MAXIMIZED;
 		xu_ewmh_set_net_wm_state(cc);
 	}
@@ -935,140 +937,121 @@ client_snapcalc(int n0, int n1, int e0, int e1, int snapdist)
 		return 0;
 }
 
-void
-client_htile(struct client_ctx *cc)
+static int
+client_tile_member(struct client_ctx *ci, struct client_ctx *master,
+    struct geom *area)
 {
-	struct client_ctx	*ci;
-	struct screen_ctx 	*sc = cc->sc;
-	struct geom 		 area;
-	int 			 i, n, mh, x, w, h;
+	struct geom	region;
 
-	i = n = 0;
+	if (ci == master || ci->gc != master->gc ||
+	    (ci->flags & (CLIENT_HIDDEN | CLIENT_IGNORE)))
+		return 0;
+	/* A fullscreen window starts outside the work area if there is a gap. */
+	if (ci->flags & CLIENT_FULLSCREEN) {
+		region = screen_area(ci->sc, ci->geom.x + ci->geom.w / 2,
+		    ci->geom.y + ci->geom.h / 2, 1);
+		return region.x == area->x && region.y == area->y;
+	}
+	return ci->geom.x >= area->x && ci->geom.x <= area->x + area->w &&
+	    ci->geom.y >= area->y && ci->geom.y <= area->y + area->h;
+}
+
+static void
+client_tile(struct client_ctx *cc, int vertical)
+{
+	struct tile {
+		struct client_ctx	*cc;
+		struct geom		 geom;
+	}			*tiles;
+	struct client_ctx	*ci;
+	struct screen_ctx	*sc = cc->sc;
+	struct geom		 area, master, peer;
+	int			 i, n = 0, pct, size, step, border;
+
+	if (cc->flags & CLIENT_IGNORE)
+		return;
+
 	area = screen_area(sc,
 	    cc->geom.x + cc->geom.w / 2,
 	    cc->geom.y + cc->geom.h / 2, 1);
+	if (2LL * cc->sbwidth >= MIN(area.w, area.h))
+		return;
+
+	/* Size the master in content pixels, then split the outer rectangles. */
+	border = 2 * cc->sbwidth;
+	size = (vertical ? area.w : area.h) - border;
+	pct = vertical ? Conf.vtile : Conf.htile;
+	if (pct > 0)
+		size = size * pct / 100;
+	else {
+		master = (cc->flags & CLIENT_FULLSCREEN) ? cc->fullgeom : cc->geom;
+		size = vertical ? master.w : master.h;
+	}
+	if (size <= 0 || size >= (vertical ? area.w : area.h) - border)
+		return;
 
 	TAILQ_FOREACH(ci, &sc->clientq, entry) {
-		if (ci->gc != cc->gc)
-			continue;
-		if (ci->flags & CLIENT_HIDDEN ||
-		    ci->flags & CLIENT_IGNORE || (ci == cc) ||
-		    ci->geom.x < area.x ||
-		    ci->geom.x > (area.x + area.w) ||
-		    ci->geom.y < area.y ||
-		    ci->geom.y > (area.y + area.h))
-			continue;
-		n++;
+		if (client_tile_member(ci, cc, &area))
+			n++;
 	}
 	if (n == 0)
 		return;
 
-	if (cc->flags & CLIENT_VMAXIMIZED ||
-	    cc->geom.h + (cc->bwidth * 2) >= area.h)
-		return;
-
-	cc->flags &= ~CLIENT_HMAXIMIZED;
-	cc->geom.x = area.x;
-	cc->geom.y = area.y;
-	cc->geom.w = area.w - (cc->bwidth * 2);
-	if (Conf.htile > 0)
-		cc->geom.h = ((area.h - (cc->bwidth * 2)) * Conf.htile) / 100;
-	client_resize(cc, 1);
-	client_ptr_warp(cc);
-
-	mh = cc->geom.h + (cc->bwidth * 2);
-	x = area.x;
-	w = area.w / n;
-	h = area.h - mh;
-	TAILQ_FOREACH(ci, &sc->clientq, entry) {
-		if (ci->gc != cc->gc)
-			continue;
-		if (ci->flags & CLIENT_HIDDEN ||
-		    ci->flags & CLIENT_IGNORE || (ci == cc) ||
-		    ci->geom.x < area.x ||
-		    ci->geom.x > (area.x + area.w) ||
-		    ci->geom.y < area.y ||
-		    ci->geom.y > (area.y + area.h))
-			continue;
-		ci->bwidth = ci->sbwidth;
-		ci->geom.x = x;
-		ci->geom.y = area.y + mh;
-		ci->geom.w = w - (ci->bwidth * 2);
-		ci->geom.h = h - (ci->bwidth * 2);
-		if (i + 1 == n)
-			ci->geom.w = area.x + area.w -
-			    ci->geom.x - (ci->bwidth * 2);
-		x += w;
-		i++;
-		client_resize(ci, 1);
+	master = peer = area;
+	if (vertical) {
+		master.w = size + border;
+		peer.x += master.w;
+		peer.w -= master.w;
+		step = area.h / n;
+	} else {
+		master.h = size + border;
+		peer.y += master.h;
+		peer.h -= master.h;
+		step = area.w / n;
 	}
+
+	/* Check every slot before resizing or clearing any window's state. */
+	tiles = xreallocarray(NULL, n + 1, sizeof(*tiles));
+	tiles[0].cc = cc;
+	tiles[0].geom = master;
+	i = 0;
+	TAILQ_FOREACH(ci, &sc->clientq, entry) {
+		if (!client_tile_member(ci, cc, &area))
+			continue;
+		tiles[++i].cc = ci;
+		if (vertical) {
+			peer.h = step + (i == n ? area.h % n : 0);
+			tiles[i].geom = peer;
+			peer.y += peer.h;
+		} else {
+			peer.w = step + (i == n ? area.w % n : 0);
+			tiles[i].geom = peer;
+			peer.x += peer.w;
+		}
+		if (2LL * ci->sbwidth >= MIN(peer.w, peer.h))
+			goto out;
+	}
+	for (i = 0; i <= n; i++) {
+		ci = tiles[i].cc;
+		ci->geom = tiles[i].geom;
+		ci->geom.w -= 2 * ci->sbwidth;
+		ci->geom.h -= 2 * ci->sbwidth;
+		client_resize(ci, 1);
+		if (ci == cc)
+			client_ptr_warp(cc);
+	}
+out:
+	free(tiles);
+}
+
+void
+client_htile(struct client_ctx *cc)
+{
+	client_tile(cc, 0);
 }
 
 void
 client_vtile(struct client_ctx *cc)
 {
-	struct client_ctx	*ci;
-	struct screen_ctx 	*sc = cc->sc;
-	struct geom 		 area;
-	int 			 i, n, mw, y, w, h;
-
-	i = n = 0;
-	area = screen_area(sc,
-	    cc->geom.x + cc->geom.w / 2,
-	    cc->geom.y + cc->geom.h / 2, 1);
-
-	TAILQ_FOREACH(ci, &sc->clientq, entry) {
-		if (ci->gc != cc->gc)
-			continue;
-		if (ci->flags & CLIENT_HIDDEN ||
-		    ci->flags & CLIENT_IGNORE || (ci == cc) ||
-		    ci->geom.x < area.x ||
-		    ci->geom.x > (area.x + area.w) ||
-		    ci->geom.y < area.y ||
-		    ci->geom.y > (area.y + area.h))
-			continue;
-		n++;
-	}
-	if (n == 0)
-		return;
-
-	if (cc->flags & CLIENT_HMAXIMIZED ||
-	    cc->geom.w + (cc->bwidth * 2) >= area.w)
-		return;
-
-	cc->flags &= ~CLIENT_VMAXIMIZED;
-	cc->geom.x = area.x;
-	cc->geom.y = area.y;
-	if (Conf.vtile > 0)
-		cc->geom.w = ((area.w - (cc->bwidth * 2)) * Conf.vtile) / 100;
-	cc->geom.h = area.h - (cc->bwidth * 2);
-	client_resize(cc, 1);
-	client_ptr_warp(cc);
-
-	mw = cc->geom.w + (cc->bwidth * 2);
-	y = area.y;
-	h = area.h / n;
-	w = area.w - mw;
-	TAILQ_FOREACH(ci, &sc->clientq, entry) {
-		if (ci->gc != cc->gc)
-			continue;
-		if (ci->flags & CLIENT_HIDDEN ||
-		    ci->flags & CLIENT_IGNORE || (ci == cc) ||
-		    ci->geom.x < area.x ||
-		    ci->geom.x > (area.x + area.w) ||
-		    ci->geom.y < area.y ||
-		    ci->geom.y > (area.y + area.h))
-			continue;
-		ci->bwidth = ci->sbwidth;
-		ci->geom.x = area.x + mw;
-		ci->geom.y = y;
-		ci->geom.w = w - (ci->bwidth * 2);
-		ci->geom.h = h - (ci->bwidth * 2);
-		if (i + 1 == n)
-			ci->geom.h = area.y + area.h -
-			    ci->geom.y - (ci->bwidth * 2);
-		y += h;
-		i++;
-		client_resize(ci, 1);
-	}
+	client_tile(cc, 1);
 }

@@ -187,7 +187,7 @@ where the user may wish to remain visible.
 Set the percentage of screen the master window should occupy
 after calling
 .Ic window-htile .
-If set to 0, the horizontal size of the master window will
+If set to 0, the vertical size of the master window will
 remain unchanged.
 The default is 50.
 .It Ic ignore Ar windowname
@@ -227,7 +227,7 @@ can be used to unbind all buttons.
 Set the percentage of screen the master window should occupy
 after calling
 .Ic window-vtile .
-If set to 0, the vertical size of the master window will
+If set to 0, the horizontal size of the master window will
 remain unchanged.
 The default is 50.
 .It Ic wm Ar name path
@@ -333,12 +333,14 @@ horizontally and resized to
 .Ar htile
 (default half) of the vertical screen space.
 Other windows in its group share remaining screen space.
+Full-screen windows taking part in the layout leave full-screen mode.
 .It window-vtile
 Current window is placed on the left of the screen, maximized vertically
 and resized to
 .Ar vtile
 (default half) of the horizontal screen space.
 Other windows in its group share remaining screen space.
+Full-screen windows taking part in the layout leave full-screen mode.
 .It window-move
 Move current window.
 .It window-resize
