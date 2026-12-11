@@ -32,9 +32,13 @@
 
 #include "calmwm.h"
 
+static void		 group_insert_sorted(struct client_ctx **, int *,
+			     struct client_ctx *);
 static struct group_ctx	*group_next(struct group_ctx *);
 static struct group_ctx	*group_prev(struct group_ctx *);
 static void		 group_restack(struct group_ctx *);
+static int		 group_restackable(struct group_ctx *,
+			     struct client_ctx *);
 static void		 group_set_active(struct group_ctx *);
 
 void
@@ -52,77 +56,92 @@ group_assign(struct group_ctx *gc, struct client_ctx *cc)
 	xu_ewmh_set_net_wm_desktop(cc);
 }
 
-void
-group_hide(struct group_ctx *gc)
+static void
+group_set_visibility(struct group_ctx *gc, int visible)
 {
-	struct screen_ctx	*sc = gc->sc;
 	struct client_ctx	*cc;
+	int			 hidden = visible ? 0 : CLIENT_HIDDEN;
 
-	screen_updatestackingorder(gc->sc);
-
-	TAILQ_FOREACH(cc, &sc->clientq, entry) {
-		if (cc->gc != gc)
+	TAILQ_FOREACH(cc, &gc->sc->clientq, entry) {
+		if (cc->gc != gc ||
+		    (cc->flags & (CLIENT_STICKY | CLIENT_IGNORE)) ||
+		    (cc->flags & CLIENT_HIDDEN) == hidden)
 			continue;
-		if (!(cc->flags & CLIENT_STICKY) &&
-		    !(cc->flags & CLIENT_HIDDEN))
+		if (visible)
+			client_map(cc);
+		else
 			client_hide(cc);
 	}
 }
 
 void
+group_hide(struct group_ctx *gc)
+{
+	screen_updatestackingorder(gc->sc);
+	group_set_visibility(gc, 0);
+}
+
+void
 group_show(struct group_ctx *gc)
 {
-	struct screen_ctx	*sc = gc->sc;
-	struct client_ctx	*cc;
-
-	TAILQ_FOREACH(cc, &sc->clientq, entry) {
-		if (cc->gc != gc)
-			continue;
-		if (!(cc->flags & CLIENT_STICKY) &&
-		     (cc->flags & CLIENT_HIDDEN))
-			client_show(cc);
-	}
 	group_restack(gc);
+	group_set_visibility(gc, 1);
 	group_set_active(gc);
+}
+
+static void
+group_insert_sorted(struct client_ctx **list, int *n, struct client_ctx *cc)
+{
+	int	 j;
+
+	for (j = *n; j > 0; j--) {
+		if (list[j - 1]->stackingorder >= cc->stackingorder)
+			break;
+		list[j] = list[j - 1];
+	}
+	list[j] = cc;
+	(*n)++;
+}
+
+static int
+group_restackable(struct group_ctx *gc, struct client_ctx *cc)
+{
+	/* Hidden sticky windows will not be mapped by group_show(). */
+	return(cc->gc == gc && (!(cc->flags & CLIENT_HIDDEN) ||
+	    !(cc->flags & CLIENT_STICKY)));
 }
 
 static void
 group_restack(struct group_ctx *gc)
 {
 	struct screen_ctx	*sc = gc->sc;
-	struct client_ctx	*cc;
+	struct client_ctx	*cc, **cclist;
 	Window			*winlist;
-	int			 i, lastempty = -1;
-	int			 nwins = 0, highstack = 0;
+	int			 i, n = 0, count = 0;
 
 	TAILQ_FOREACH(cc, &sc->clientq, entry) {
-		if (cc->gc != gc)
+		if (!group_restackable(gc, cc))
 			continue;
-		if (cc->stackingorder > highstack)
-			highstack = cc->stackingorder;
+		n++;
 	}
-	winlist = xreallocarray(NULL, (highstack + 1), sizeof(*winlist));
+	if (n == 0)
+		return;
 
-	/* Invert the stacking order for XRestackWindows(). */
+	cclist = xreallocarray(NULL, n, sizeof(*cclist));
+	winlist = xreallocarray(NULL, n, sizeof(*winlist));
+
 	TAILQ_FOREACH(cc, &sc->clientq, entry) {
-		if (cc->gc != gc)
-			continue;
-		winlist[highstack - cc->stackingorder] = cc->win;
-		nwins++;
+		if (group_restackable(gc, cc))
+			group_insert_sorted(cclist, &count, cc);
 	}
+	for (i = 0; i < n; i++)
+		winlist[i] = cclist[i]->win;
+	if (cclist[0]->flags & CLIENT_HIDDEN)
+		XRaiseWindow(X_Dpy, winlist[0]);
+	if (n > 1)
+		XRestackWindows(X_Dpy, winlist, n);
 
-	/* Un-sparseify */
-	for (i = 0; i <= highstack; i++) {
-		if (!winlist[i] && lastempty == -1)
-			lastempty = i;
-		else if (winlist[i] && lastempty != -1) {
-			winlist[lastempty] = winlist[i];
-			if (++lastempty == i)
-				lastempty = -1;
-		}
-	}
-
-	XRestackWindows(X_Dpy, winlist, nwins);
+	free(cclist);
 	free(winlist);
 }
 
