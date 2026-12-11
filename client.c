@@ -31,7 +31,9 @@
 
 #include "calmwm.h"
 
+static void			 client_apply_geom(struct client_ctx *);
 static void			 client_class_hint(struct client_ctx *);
+static void			 client_read_transient(struct client_ctx *);
 static void			 client_set_visibility(struct client_ctx *, int);
 static void			 client_placement(struct client_ctx *);
 static void			 client_mwm_hints(struct client_ctx *);
@@ -90,7 +92,7 @@ client_init(Window win, struct screen_ctx *sc)
 	client_class_hint(cc);
 	client_wm_protocols(cc);
 	client_get_sizehints(cc);
-	client_transient(cc);
+	client_read_transient(cc);
 	client_mwm_hints(cc);
 
 	if (cc->flags & CLIENT_IGNORE)
@@ -103,7 +105,7 @@ client_init(Window win, struct screen_ctx *sc)
 
 	if (wattr.map_state != IsViewable) {
 		client_placement(cc);
-		client_resize(cc, 0);
+		client_apply_geom(cc);
 		if (cc->initial_state)
 			xu_set_wm_state(cc->win, cc->initial_state);
 	}
@@ -121,9 +123,12 @@ client_init(Window win, struct screen_ctx *sc)
 	xu_ewmh_net_client_list(sc);
 	xu_ewmh_net_client_list_stacking(sc);
 	xu_ewmh_restore_net_wm_state(cc);
+	/* Discard states rejected by ignore. */
+	if (cc->flags & CLIENT_IGNORE)
+		xu_ewmh_set_net_wm_state(cc);
 
 	xu_get_wm_state(cc->win, &state);
-	if (state == IconicState)
+	if (state == IconicState && !(cc->flags & CLIENT_IGNORE))
 		client_hide(cc);
 	else if (scanning)
 		client_map(cc);
@@ -254,6 +259,11 @@ client_set_active(struct client_ctx *cc, Time time)
 	if (cc->flags & CLIENT_HIDDEN)
 		return 0;
 
+	/* Ignored windows that take no input never get focus. */
+	if ((cc->flags & CLIENT_IGNORE) && (cc->flags & CLIENT_NOINPUT) &&
+	    !(cc->flags & CLIENT_WM_TAKE_FOCUS))
+		return 0;
+
 	XInstallColormap(X_Dpy, cc->colormap);
 
 	serial = NextRequest(X_Dpy);
@@ -304,7 +314,7 @@ client_focus(struct client_ctx *cc, Time time)
 void
 client_toggle_freeze(struct client_ctx *cc)
 {
-	if (cc->flags & CLIENT_FULLSCREEN)
+	if (cc->flags & (CLIENT_FULLSCREEN | CLIENT_IGNORE))
 		return;
 
 	cc->flags ^= CLIENT_FREEZE;
@@ -314,6 +324,9 @@ client_toggle_freeze(struct client_ctx *cc)
 void
 client_toggle_hidden(struct client_ctx *cc)
 {
+	if (cc->flags & CLIENT_IGNORE)
+		return;
+
 	cc->flags ^= CLIENT_HIDDEN;
 	xu_ewmh_set_net_wm_state(cc);
 }
@@ -335,6 +348,9 @@ client_toggle_skip_taskbar(struct client_ctx *cc)
 void
 client_toggle_sticky(struct client_ctx *cc)
 {
+	if (cc->flags & CLIENT_IGNORE)
+		return;
+
 	cc->flags ^= CLIENT_STICKY;
 	xu_ewmh_set_net_wm_state(cc);
 }
@@ -344,6 +360,9 @@ client_toggle_fullscreen(struct client_ctx *cc)
 {
 	struct screen_ctx	*sc = cc->sc;
 	struct geom		 area;
+
+	if (cc->flags & CLIENT_IGNORE)
+		return;
 
 	if ((cc->flags & CLIENT_FREEZE) &&
 	    !(cc->flags & CLIENT_FULLSCREEN))
@@ -378,6 +397,9 @@ client_toggle_maximize(struct client_ctx *cc)
 {
 	struct screen_ctx	*sc = cc->sc;
 	struct geom		 area;
+
+	if (cc->flags & CLIENT_IGNORE)
+		return;
 
 	if (cc->flags & CLIENT_FREEZE)
 		return;
@@ -422,6 +444,9 @@ client_toggle_vmaximize(struct client_ctx *cc)
 	struct screen_ctx	*sc = cc->sc;
 	struct geom		 area;
 
+	if (cc->flags & CLIENT_IGNORE)
+		return;
+
 	if (cc->flags & CLIENT_FREEZE)
 		return;
 
@@ -465,6 +490,9 @@ client_toggle_hmaximize(struct client_ctx *cc)
 	struct screen_ctx	*sc = cc->sc;
 	struct geom		 area;
 
+	if (cc->flags & CLIENT_IGNORE)
+		return;
+
 	if (cc->flags & CLIENT_FREEZE)
 		return;
 
@@ -505,6 +533,8 @@ resize:
 void
 client_resize(struct client_ctx *cc, int reset)
 {
+	if (cc->flags & CLIENT_IGNORE)
+		return;
 	if (reset) {
 		cc->bwidth = cc->sbwidth;
 		if (cc->flags & CLIENT_FULLSCREEN)
@@ -513,6 +543,12 @@ client_resize(struct client_ctx *cc, int reset)
 		xu_ewmh_set_net_wm_state(cc);
 	}
 
+	client_apply_geom(cc);
+}
+
+static void
+client_apply_geom(struct client_ctx *cc)
+{
 	client_draw_border(cc);
 
 	XMoveResizeWindow(X_Dpy, cc->win, cc->geom.x,
@@ -525,6 +561,8 @@ client_resize(struct client_ctx *cc, int reset)
 void
 client_move(struct client_ctx *cc)
 {
+	if (cc->flags & CLIENT_IGNORE)
+		return;
 	XMoveWindow(X_Dpy, cc->win, cc->geom.x, cc->geom.y);
 	client_config(cc);
 }
@@ -603,7 +641,8 @@ client_ptr_save(struct client_ctx *cc)
 void
 client_hide(struct client_ctx *cc)
 {
-	client_set_visibility(cc, 0);
+	if (!(cc->flags & CLIENT_IGNORE))
+		client_set_visibility(cc, 0);
 }
 
 void
@@ -718,9 +757,10 @@ client_wm_hints(struct client_ctx *cc)
 {
 	XWMHints	*wmh;
 
+	cc->flags &= ~(CLIENT_INPUT | CLIENT_NOINPUT);
 	if ((wmh = XGetWMHints(X_Dpy, cc->win)) != NULL) {
-		if ((wmh->flags & InputHint) && (wmh->input))
-			cc->flags |= CLIENT_INPUT;
+		if (wmh->flags & InputHint)
+			cc->flags |= wmh->input ? CLIENT_INPUT : CLIENT_NOINPUT;
 		if ((wmh->flags & XUrgencyHint))
 			client_urgency(cc);
 		if ((wmh->flags & StateHint))
@@ -732,6 +772,8 @@ client_wm_hints(struct client_ctx *cc)
 void
 client_close(struct client_ctx *cc)
 {
+	if (cc->flags & CLIENT_IGNORE)
+		return;
 	if (cc->flags & CLIENT_WM_DELETE_WINDOW)
 		xu_send_clientmsg(cc->win, cwmh[WM_DELETE_WINDOW], CurrentTime);
 	else
@@ -775,6 +817,15 @@ client_placement(struct client_ctx *cc)
 {
 	struct screen_ctx	*sc = cc->sc;
 
+	/* Ignored windows keep their position; only fix edge alignment. */
+	if (cc->flags & CLIENT_IGNORE) {
+		if (((cc->obwidth * 2) + cc->geom.x + cc->geom.w) == sc->view.w)
+			cc->geom.x += cc->obwidth * 2;
+		if (((cc->obwidth * 2) + cc->geom.y + cc->geom.h) == sc->view.h)
+			cc->geom.y += cc->obwidth * 2;
+		return;
+	}
+
 	if (cc->hint.flags & (USPosition | PPosition)) {
 		if (cc->geom.x >= sc->view.w)
 			cc->geom.x = sc->view.w - cc->bwidth - 1;
@@ -784,12 +835,6 @@ client_placement(struct client_ctx *cc)
 			cc->geom.y = sc->view.h - cc->bwidth - 1;
 		if (cc->geom.y + cc->geom.h + cc->bwidth <= 0)
 			cc->geom.y = -(cc->geom.h + cc->bwidth - 1);
-		if (cc->flags & CLIENT_IGNORE) {
-			if (((cc->obwidth * 2) + cc->geom.x + cc->geom.w) == sc->view.w)
-				cc->geom.x += cc->obwidth * 2;
-			if (((cc->obwidth * 2) + cc->geom.y + cc->geom.h) == sc->view.h)
-				cc->geom.y += cc->obwidth * 2;
-		}
 	} else {
 		struct geom	 area;
 		int		 xmouse, ymouse, xslack, yslack;
@@ -941,20 +986,65 @@ client_mwm_hints(struct client_ctx *cc)
 	XFree(mwmh);
 }
 
-void
-client_transient(struct client_ctx *cc)
+static void
+client_inherit_ignore(struct client_ctx *cc, struct client_ctx *tc)
+{
+	int resize = cc->flags & (CLIENT_FULLSCREEN | CLIENT_MAXFLAGS);
+
+	/* Fullscreen may have saved an already maximized geometry. */
+	if (cc->flags & CLIENT_FULLSCREEN)
+		cc->geom = cc->fullgeom;
+	if (cc->flags & CLIENT_HMAXIMIZED) {
+		cc->geom.x = cc->savegeom.x;
+		cc->geom.w = cc->savegeom.w;
+	}
+	if (cc->flags & CLIENT_VMAXIMIZED) {
+		cc->geom.y = cc->savegeom.y;
+		cc->geom.h = cc->savegeom.h;
+	}
+	cc->flags &= ~(CLIENT_FULLSCREEN | CLIENT_MAXFLAGS | CLIENT_STICKY);
+	cc->flags |= CLIENT_IGNORE | CLIENT_FREEZE;
+	cc->bwidth = tc->bwidth;
+	if (resize)
+		client_apply_geom(cc);
+}
+
+static void
+client_read_transient(struct client_ctx *cc)
 {
 	struct client_ctx	*tc;
 	Window			 trans;
 
-	if (XGetTransientForHint(X_Dpy, cc->win, &trans)) {
-		if ((tc = client_find(trans)) != NULL) {
-			if (tc->flags & CLIENT_IGNORE) {
-				cc->flags |= CLIENT_IGNORE;
-				cc->bwidth = tc->bwidth;
-			}
-		}
+	if (!XGetTransientForHint(X_Dpy, cc->win, &trans))
+		return;
+	if ((tc = client_find(trans)) != NULL) {
+		if (tc->flags & CLIENT_IGNORE)
+			client_inherit_ignore(cc, tc);
 	}
+}
+
+static void
+client_sync_ignore(struct client_ctx *cc)
+{
+	if (cc->gc)
+		group_assign(NULL, cc);
+	if (cc->flags & CLIENT_HIDDEN)
+		client_show(cc);
+	else
+		client_draw_border(cc);
+	xu_ewmh_set_net_wm_state(cc);
+}
+
+void
+client_transient(struct client_ctx *cc)
+{
+	int	 oflags = cc->flags;
+
+	client_read_transient(cc);
+	if ((cc->flags & CLIENT_IGNORE) && !(oflags & CLIENT_IGNORE))
+		client_sync_ignore(cc);
+	else
+		client_draw_border(cc);
 }
 
 int

@@ -251,7 +251,7 @@ screen_assert_clients_within(struct screen_ctx *sc)
 	int			 top, left, right, bottom;
 
 	TAILQ_FOREACH(cc, &sc->clientq, entry) {
-		if (cc->sc != sc)
+		if (cc->sc != sc || (cc->flags & CLIENT_IGNORE))
 			continue;
 		top = cc->geom.y;
 		left = cc->geom.x;

@@ -311,6 +311,9 @@ kbfunc_client_snap(void *ctx, struct cargs *cargs)
 	struct geom		 area;
 	int			 flags;
 
+	if (cc->flags & CLIENT_IGNORE)
+		return;
+
 	area = screen_area(sc,
 	    cc->geom.x + cc->geom.w / 2,
 	    cc->geom.y + cc->geom.h / 2, 1);

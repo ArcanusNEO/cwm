@@ -194,6 +194,20 @@ The default is 50.
 Ignore, and do not warp to, windows with the name
 .Ar windowname
 when drawing borders and cycling through windows.
+Ignored windows, and their transient windows, keep the position
+requested by the client and are never moved, resized, maximized,
+tiled, hidden or closed by
+.Xr cwm 1 .
+They belong to no group and therefore stay visible on every group.
+Ignored windows that set the
+.Dq input
+field of WM_HINTS to false and do not support the WM_TAKE_FOCUS
+protocol are never given the focus,
+and key bindings acting on a window while the pointer is over an
+ignored window apply to the focused window instead.
+The name is matched as a case-insensitive prefix when
+.Xr cwm 1
+starts managing the window.
 .It Ic moveamount Ar pixels
 Set a default size for the keyboard movement bindings,
 in pixels.

@@ -43,6 +43,10 @@ group_assign(struct group_ctx *gc, struct client_ctx *cc)
 	if ((gc != NULL) && (gc->num == 0))
 		gc = NULL;
 
+	/* Ignored windows cannot be hidden, so they live on every group. */
+	if (cc->flags & CLIENT_IGNORE)
+		gc = NULL;
+
 	cc->gc = gc;
 
 	xu_ewmh_set_net_wm_desktop(cc);
@@ -153,6 +157,11 @@ group_movetogroup(struct client_ctx *cc, int idx)
 	struct screen_ctx	*sc = cc->sc;
 	struct group_ctx	*gc;
 
+	if (cc->flags & CLIENT_IGNORE) {
+		group_assign(NULL, cc);
+		return;
+	}
+
 	TAILQ_FOREACH(gc, &sc->groupq, entry) {
 		if (gc->num == idx) {
 			if (cc->gc == gc)
@@ -169,6 +178,9 @@ group_toggle_membership(struct client_ctx *cc)
 {
 	struct screen_ctx	*sc = cc->sc;
 	struct group_ctx	*gc = sc->group_active;
+
+	if (cc->flags & CLIENT_IGNORE)
+		return;
 
 	if (cc->gc == gc) {
 		group_assign(NULL, cc);

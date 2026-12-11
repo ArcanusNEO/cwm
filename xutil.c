@@ -527,7 +527,8 @@ xu_ewmh_restore_net_wm_state(struct client_ctx *cc)
 			client_toggle_skip_pager(cc);
 		if (atoms[i] == ewmh[_NET_WM_STATE_SKIP_TASKBAR])
 			client_toggle_skip_taskbar(cc);
-		if (atoms[i] == ewmh[_CWM_WM_STATE_FREEZE])
+		if (atoms[i] == ewmh[_CWM_WM_STATE_FREEZE] &&
+		    !(cc->flags & CLIENT_FREEZE))
 			client_toggle_freeze(cc);
 	}
 	free(atoms);
@@ -574,7 +575,8 @@ xu_ewmh_set_net_wm_state(struct client_ctx *cc)
 		atoms[j++] = ewmh[_NET_WM_STATE_SKIP_PAGER];
 	if (cc->flags & CLIENT_SKIP_TASKBAR)
 		atoms[j++] = ewmh[_NET_WM_STATE_SKIP_TASKBAR];
-	if (cc->flags & CLIENT_FREEZE)
+	/* Ignored windows are frozen implicitly; don't persist it. */
+	if ((cc->flags & CLIENT_FREEZE) && !(cc->flags & CLIENT_IGNORE))
 		atoms[j++] = ewmh[_CWM_WM_STATE_FREEZE];
 	if (j > 0)
 		XChangeProperty(X_Dpy, cc->win, ewmh[_NET_WM_STATE],
