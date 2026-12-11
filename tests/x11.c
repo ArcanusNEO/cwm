@@ -687,14 +687,14 @@ stacking(void)
 static void
 visibility(void)
 {
-	Window wins[2];
+	Window wins[67];
 	Atom atoms[70];
 	unsigned long one = 1;
 	int i, j;
 
 	for (j = 0; j < 70; j++)
 		atoms[j] = XA_WM_NAME;
-	for (i = 0; i < 2; i++) {
+	for (i = 0; i < 67; i++) {
 		wins[i] = window(30, 1);
 		atoms[69] = XA_PRIMARY + i;
 		XChangeProperty(dpy, wins[i], state, XA_ATOM, 32, PropModeReplace,
@@ -706,7 +706,7 @@ visibility(void)
 	settle();
 	send(root, desktop, 2, None, None);
 	settle();
-	for (i = 0; i < 2; i++) {
+	for (i = 0; i < 67; i++) {
 		CHECK(attrs(wins[i]).map_state == IsUnmapped);
 		CHECK(item(wins[i], state, 70) == hidden);
 	}
@@ -717,7 +717,7 @@ visibility(void)
 	send(root, desktop, 1, None, None);
 	XUngrabServer(dpy);
 	settle();
-	for (i = 0; i < 2; i++) {
+	for (i = 0; i < 67; i++) {
 		CHECK(item(root, clients, i) == wins[i]);
 		CHECK(attrs(wins[i]).map_state == IsViewable);
 		CHECK(item(wins[i], state, 69) == XA_PRIMARY + i);
