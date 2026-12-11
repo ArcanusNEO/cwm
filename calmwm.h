@@ -138,9 +138,11 @@ TAILQ_HEAD(ignore_q, winname);
 
 struct client_ctx {
 	TAILQ_ENTRY(client_ctx)	 entry;
+	SLIST_ENTRY(client_ctx)	 ignore_entry; /* pending ignore propagation */
 	struct screen_ctx	*sc;
 	struct group_ctx	*gc;
 	Window			 win;
+	Window			 transient_for; /* parent may not be managed yet */
 	Colormap		 colormap;
 	int			 bwidth; /* border width */
 	int			 obwidth; /* original border width */

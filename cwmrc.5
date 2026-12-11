@@ -199,6 +199,9 @@ requested by the client and are never moved, resized, maximized,
 tiled, hidden or closed by
 .Xr cwm 1 .
 They belong to no group and therefore stay visible on every group.
+A dialog mapped before its parent inherits this policy as soon as
+.Xr cwm 1
+manages the ignored parent.
 Ignored windows that set the
 .Dq input
 field of WM_HINTS to false and do not support the WM_TAKE_FOCUS
@@ -207,7 +210,10 @@ and key bindings acting on a window while the pointer is over an
 ignored window apply to the focused window instead.
 The name is matched as a case-insensitive prefix when
 .Xr cwm 1
-starts managing the window.
+starts managing the window,
+including windows that already exist when
+.Xr cwm 1
+starts.
 .It Ic moveamount Ar pixels
 Set a default size for the keyboard movement bindings,
 in pixels.

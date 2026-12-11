@@ -33,6 +33,7 @@
 
 static void			 client_apply_geom(struct client_ctx *);
 static void			 client_class_hint(struct client_ctx *);
+static void			 client_ignore_transients(struct client_ctx *);
 static void			 client_read_transient(struct client_ctx *);
 static void			 client_set_visibility(struct client_ctx *, int);
 static void			 client_placement(struct client_ctx *);
@@ -150,6 +151,8 @@ client_init(Window win, struct screen_ctx *sc)
 			group_assign(NULL, cc);
 	}
 out:
+	if (cc->flags & CLIENT_IGNORE)
+		client_ignore_transients(cc);
 	XSync(X_Dpy, False);
 	XUngrabServer(X_Dpy);
 
@@ -1013,11 +1016,12 @@ static void
 client_read_transient(struct client_ctx *cc)
 {
 	struct client_ctx	*tc;
-	Window			 trans;
 
-	if (!XGetTransientForHint(X_Dpy, cc->win, &trans))
+	if (!XGetTransientForHint(X_Dpy, cc->win, &cc->transient_for)) {
+		cc->transient_for = None;
 		return;
-	if ((tc = client_find(trans)) != NULL) {
+	}
+	if ((tc = client_find(cc->transient_for)) != NULL) {
 		if (tc->flags & CLIENT_IGNORE)
 			client_inherit_ignore(cc, tc);
 	}
@@ -1035,15 +1039,37 @@ client_sync_ignore(struct client_ctx *cc)
 	xu_ewmh_set_net_wm_state(cc);
 }
 
+/* A transient may already be managed when its parent first becomes ignored. */
+static void
+client_ignore_transients(struct client_ctx *tc)
+{
+	SLIST_HEAD(, client_ctx) pending = SLIST_HEAD_INITIALIZER(pending);
+	struct client_ctx	*cc;
+
+	SLIST_INSERT_HEAD(&pending, tc, ignore_entry);
+	while ((tc = SLIST_FIRST(&pending)) != NULL) {
+		SLIST_REMOVE_HEAD(&pending, ignore_entry);
+		TAILQ_FOREACH(cc, &tc->sc->clientq, entry) {
+			if (cc->transient_for != tc->win ||
+			    (cc->flags & CLIENT_IGNORE))
+				continue;
+			client_inherit_ignore(cc, tc);
+			client_sync_ignore(cc);
+			SLIST_INSERT_HEAD(&pending, cc, ignore_entry);
+		}
+	}
+}
+
 void
 client_transient(struct client_ctx *cc)
 {
 	int	 oflags = cc->flags;
 
 	client_read_transient(cc);
-	if ((cc->flags & CLIENT_IGNORE) && !(oflags & CLIENT_IGNORE))
+	if ((cc->flags & CLIENT_IGNORE) && !(oflags & CLIENT_IGNORE)) {
 		client_sync_ignore(cc);
-	else
+		client_ignore_transients(cc);
+	} else
 		client_draw_border(cc);
 }
 
