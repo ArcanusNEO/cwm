@@ -259,8 +259,10 @@ xu_ewmh_net_client_list(struct screen_ctx *sc)
 
 	TAILQ_FOREACH(cc, &sc->clientq, entry)
 		i++;
-	if (i == 0)
+	if (i == 0) {
+		XDeleteProperty(X_Dpy, sc->rootwin, ewmh[_NET_CLIENT_LIST]);
 		return;
+	}
 
 	winlist = xreallocarray(NULL, i, sizeof(*winlist));
 	TAILQ_FOREACH(cc, &sc->clientq, entry)
@@ -279,8 +281,11 @@ xu_ewmh_net_client_list_stacking(struct screen_ctx *sc)
 
 	TAILQ_FOREACH(cc, &sc->clientq, entry)
 		i++;
-	if (i == 0)
+	if (i == 0) {
+		XDeleteProperty(X_Dpy, sc->rootwin,
+		    ewmh[_NET_CLIENT_LIST_STACKING]);
 		return;
+	}
 
 	j = i;
 	winlist = xreallocarray(NULL, i, sizeof(*winlist));
