@@ -701,7 +701,7 @@ client_placement(struct client_ctx *cc)
 		if (cc->geom.x + cc->geom.w + cc->bwidth <= 0)
 			cc->geom.x = -(cc->geom.w + cc->bwidth - 1);
 		if (cc->geom.y >= sc->view.h)
-			cc->geom.x = sc->view.h - cc->bwidth - 1;
+			cc->geom.y = sc->view.h - cc->bwidth - 1;
 		if (cc->geom.y + cc->geom.h + cc->bwidth <= 0)
 			cc->geom.y = -(cc->geom.h + cc->bwidth - 1);
 		if (cc->flags & CLIENT_IGNORE) {
