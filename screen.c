@@ -154,9 +154,11 @@ screen_updatestackingorder(struct screen_ctx *sc)
 
 	if (XQueryTree(X_Dpy, sc->rootwin, &w0, &w1, &wins, &nwins)) {
 		for (s = 0, i = 0; i < nwins; i++) {
-			/* Skip hidden windows */
+			/* A sticky window keeps its rank with its hidden peers. */
 			if ((cc = client_find(wins[i])) == NULL ||
-			    cc->flags & CLIENT_HIDDEN)
+			    (cc->flags & CLIENT_HIDDEN) ||
+			    ((cc->flags & CLIENT_STICKY) && cc->gc &&
+			    group_holds_only_hidden(cc->gc)))
 				continue;
 
 			cc->stackingorder = s++;
