@@ -47,6 +47,7 @@ static void kbfunc_client_move_kb(void *, struct cargs *);
 static void kbfunc_client_move_mb(void *, struct cargs *);
 static void kbfunc_client_resize_kb(void *, struct cargs *);
 static void kbfunc_client_resize_mb(void *, struct cargs *);
+static int kbfunc_resize_dim(long long);
 
 void
 kbfunc_cwm_status(void *ctx, struct cargs *cargs)
@@ -198,12 +199,20 @@ kbfunc_client_move_mb(void *ctx, struct cargs *cargs)
 	XUngrabPointer(X_Dpy, CurrentTime);
 }
 
+static int
+kbfunc_resize_dim(long long dim)
+{
+	/* Width and height in core X11 requests are CARD16. */
+	return MAX(1, MIN(65535, dim));
+}
+
 static void
 kbfunc_client_resize_kb(void *ctx, struct cargs *cargs)
 {
 	struct client_ctx	*cc = ctx;
 	int			 mx = 0, my = 0;
 	int			 amt = 1;
+	long long		 w, h;
 
 	if (cc->flags & CLIENT_FREEZE)
 		return;
@@ -213,10 +222,10 @@ kbfunc_client_resize_kb(void *ctx, struct cargs *cargs)
 
 	kbfunc_amount(cargs->flag, amt, &mx, &my);
 
-	if ((cc->geom.w += mx * cc->hint.incw) < cc->hint.minw)
-		cc->geom.w = cc->hint.minw;
-	if ((cc->geom.h += my * cc->hint.inch) < cc->hint.minh)
-		cc->geom.h = cc->hint.minh;
+	w = cc->geom.w + (long long)mx * cc->hint.incw;
+	h = cc->geom.h + (long long)my * cc->hint.inch;
+	cc->geom.w = kbfunc_resize_dim(MAX(w, cc->hint.minw));
+	cc->geom.h = kbfunc_resize_dim(MAX(h, cc->hint.minh));
 	if (cc->geom.x + cc->geom.w + cc->bwidth - 1 < 0)
 		cc->geom.x = -(cc->geom.w + cc->bwidth - 1);
 	if (cc->geom.y + cc->geom.h + cc->bwidth - 1 < 0)
@@ -260,9 +269,13 @@ kbfunc_client_resize_mb(void *ctx, struct cargs *cargs)
 				continue;
 			ltime = ev.xmotion.time;
 
-			cc->geom.w = ev.xmotion.x - cc->geom.x - cc->bwidth;
-			cc->geom.h = ev.xmotion.y - cc->geom.y - cc->bwidth;
+			cc->geom.w = kbfunc_resize_dim(
+			    ev.xmotion.x_root - cc->geom.x - cc->bwidth);
+			cc->geom.h = kbfunc_resize_dim(
+			    ev.xmotion.y_root - cc->geom.y - cc->bwidth);
 			client_apply_sizehints(cc);
+			cc->geom.w = kbfunc_resize_dim(cc->geom.w);
+			cc->geom.h = kbfunc_resize_dim(cc->geom.h);
 			client_resize(cc, 1);
 			screen_prop_win_draw(sc,
 			    "%4d x %-4d", cc->dim.w, cc->dim.h);
