@@ -114,7 +114,6 @@ kbfunc_client_move_kb(void *ctx, struct cargs *cargs)
 {
 	struct client_ctx	*cc = ctx;
 	struct screen_ctx	*sc = cc->sc;
-	struct geom		 area;
 	int			 mx = 0, my = 0;
 
 	if (cc->flags & CLIENT_FREEZE)
@@ -133,16 +132,7 @@ kbfunc_client_move_kb(void *ctx, struct cargs *cargs)
 	if (cc->geom.y > (sc->view.h - cc->bwidth - 1))
 		cc->geom.y = sc->view.h - cc->bwidth - 1;
 
-	area = screen_area(sc,
-	    cc->geom.x + cc->geom.w / 2,
-	    cc->geom.y + cc->geom.h / 2, 1);
-	cc->geom.x += client_snapcalc(cc->geom.x,
-	    cc->geom.x + cc->geom.w + (cc->bwidth * 2),
-	    area.x, area.x + area.w, sc->snapdist);
-	cc->geom.y += client_snapcalc(cc->geom.y,
-	    cc->geom.y + cc->geom.h + (cc->bwidth * 2),
-	    area.y, area.y + area.h, sc->snapdist);
-
+	/* Keyboard moves are discrete steps; only the mouse drag snaps. */
 	client_move(cc);
 	client_ptr_inbound(cc, 1);
 	XSync(X_Dpy, True);
