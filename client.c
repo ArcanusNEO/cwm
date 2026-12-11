@@ -130,8 +130,8 @@ client_init(Window win, struct screen_ctx *sc)
 	xu_ewmh_net_client_list(sc);
 	xu_ewmh_net_client_list_stacking(sc);
 	xu_ewmh_restore_net_wm_state(cc);
-	/* Discard states rejected by ignore. */
-	if (cc->flags & CLIENT_IGNORE)
+	/* Publish inherited above state and discard states rejected by ignore. */
+	if (cc->flags & (CLIENT_ABOVE | CLIENT_IGNORE))
 		xu_ewmh_set_net_wm_state(cc);
 
 	xu_get_wm_state(cc->win, &state);
@@ -1314,6 +1314,8 @@ client_read_transient(struct client_ctx *cc)
 	if ((tc = client_find(cc->transient_for)) != NULL) {
 		if (tc->flags & CLIENT_IGNORE)
 			client_inherit_ignore(cc, tc);
+		if (tc->flags & CLIENT_ABOVE)
+			cc->flags |= CLIENT_ABOVE;
 	}
 }
 
@@ -1356,6 +1358,11 @@ client_transient(struct client_ctx *cc)
 	int	 oflags = cc->flags;
 
 	client_read_transient(cc);
+	if ((cc->flags & CLIENT_ABOVE) && !(oflags & CLIENT_ABOVE)) {
+		if (!(cc->flags & CLIENT_HIDDEN))
+			client_raise(cc);
+		xu_ewmh_set_net_wm_state(cc);
+	}
 	if ((cc->flags & CLIENT_IGNORE) && !(oflags & CLIENT_IGNORE)) {
 		client_sync_ignore(cc);
 		client_ignore_transients(cc);
