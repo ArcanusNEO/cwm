@@ -91,8 +91,10 @@ xev_handle_maprequest(XEvent *ee)
 
 	if ((cc = client_find(e->window)) == NULL)
 		cc = client_init(e->window, NULL);
+	else if (cc->flags & CLIENT_HIDDEN)
+		client_show(cc);
 
-	if ((cc != NULL) && (!(cc->flags & CLIENT_IGNORE)))
+	if (cc != NULL && !(cc->flags & (CLIENT_IGNORE | CLIENT_HIDDEN)))
 		client_ptr_warp(cc);
 }
 
@@ -104,14 +106,13 @@ xev_handle_unmapnotify(XEvent *ee)
 
 	LOG_DEBUG3("window: 0x%lx", e->window);
 
-	if ((cc = client_find(e->window)) != NULL) {
-		if (e->send_event) {
-			xu_set_wm_state(cc->win, WithdrawnState);
-		} else {
-			if (!(cc->flags & CLIENT_HIDDEN))
-				client_remove(cc);
-		}
-	}
+	if ((cc = client_find(e->window)) == NULL || e->event != cc->sc->rootwin)
+		return;
+	if (!e->send_event && client_consume_unmap(cc, e->serial))
+		return;
+
+	xu_set_wm_state(cc->win, WithdrawnState);
+	client_remove(cc);
 }
 
 static void

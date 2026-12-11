@@ -136,6 +136,11 @@ struct winname {
 TAILQ_HEAD(name_q, winname);
 TAILQ_HEAD(ignore_q, winname);
 
+struct unmap_request {
+	SIMPLEQ_ENTRY(unmap_request) entry;
+	unsigned long		     serial;
+};
+
 struct client_ctx {
 	TAILQ_ENTRY(client_ctx)	 entry;
 	struct screen_ctx	*sc;
@@ -191,6 +196,7 @@ struct client_ctx {
 	int			 flags;
 	int			 stackingorder;
 	struct name_q		 nameq;
+	SIMPLEQ_HEAD(, unmap_request) unmapq;
 	char			*name;
 	char			*label;
 	char			*res_class; /* class hint */
@@ -425,6 +431,7 @@ void			 usage(void);
 void			 client_apply_sizehints(struct client_ctx *);
 void			 client_close(struct client_ctx *);
 void			 client_config(struct client_ctx *);
+int			 client_consume_unmap(struct client_ctx *, unsigned long);
 struct client_ctx	*client_current(struct screen_ctx *);
 void			 client_draw_border(struct client_ctx *);
 struct client_ctx	*client_find(Window);
@@ -434,6 +441,7 @@ void 			 client_htile(struct client_ctx *);
 int			 client_inbound(struct client_ctx *, int, int);
 struct client_ctx	*client_init(Window, struct screen_ctx *);
 void			 client_lower(struct client_ctx *);
+void			 client_map(struct client_ctx *);
 void			 client_move(struct client_ctx *);
 void			 client_mtf(struct client_ctx *);
 struct client_ctx	*client_next(struct client_ctx *);
@@ -448,7 +456,6 @@ void			 client_set_active(struct client_ctx *);
 void			 client_set_name(struct client_ctx *);
 void			 client_show(struct client_ctx *);
 int			 client_snapcalc(int, int, int, int, int);
-void			 client_toggle_hidden(struct client_ctx *);
 void			 client_toggle_hmaximize(struct client_ctx *);
 void			 client_toggle_fullscreen(struct client_ctx *);
 void			 client_toggle_freeze(struct client_ctx *);
@@ -612,7 +619,7 @@ Atom 			*xu_ewmh_get_net_wm_state(struct client_ctx *, int *);
 void 			 xu_ewmh_handle_net_wm_state_msg(struct client_ctx *,
 			     int, Atom, Atom);
 void 			 xu_ewmh_set_net_wm_state(struct client_ctx *);
-void 			 xu_ewmh_restore_net_wm_state(struct client_ctx *);
+int			 xu_ewmh_restore_net_wm_state(struct client_ctx *);
 
 char			*u_argv(char * const *);
 void			 u_exec(char *);

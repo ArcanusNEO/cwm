@@ -16,7 +16,7 @@
 
 static Display *dpy;
 static Window root, fence;
-static Atom active, clients, stack;
+static Atom state, hidden, active, clients, stack;
 
 static Atom
 atom(const char *name)
@@ -66,6 +66,21 @@ item(Window w, Atom prop, int index)
 	}
 	XFree(data);
 	return value;
+}
+
+static void
+send(Window w, Atom prop, long action, Atom first, Atom second)
+{
+	XEvent e = {0};
+
+	e.xclient.type = ClientMessage;
+	e.xclient.window = w;
+	e.xclient.message_type = prop;
+	e.xclient.format = 32;
+	e.xclient.data.l[0] = action;
+	e.xclient.data.l[1] = first;
+	e.xclient.data.l[2] = second;
+	XSendEvent(dpy, root, False, SubstructureRedirectMask, &e);
 }
 
 static void
@@ -237,6 +252,37 @@ focus_and_geometry(void)
 	CHECK(item(root, clients, 0) == None && item(root, stack, 0) == None);
 }
 
+static void
+visibility(void)
+{
+	Window wins[2];
+	Atom atoms[70];
+	int i, j;
+
+	for (j = 0; j < 70; j++)
+		atoms[j] = XA_WM_NAME;
+	for (i = 0; i < 2; i++) {
+		wins[i] = window(30, 1);
+		atoms[69] = XA_PRIMARY + i;
+		XChangeProperty(dpy, wins[i], state, XA_ATOM, 32, PropModeReplace,
+		    (unsigned char *)atoms, 70);
+		XMapWindow(dpy, wins[i]);
+	}
+	settle();
+	send(wins[0], state, 1, hidden, None);
+	settle();
+	CHECK(item(wins[0], state, 70) == None);
+	XIconifyWindow(dpy, wins[0], 0);
+	settle();
+	CHECK(attrs(wins[0]).map_state == IsUnmapped);
+	XMapWindow(dpy, wins[0]);
+	settle();
+	CHECK(attrs(wins[0]).map_state == IsViewable);
+	XUnmapWindow(dpy, wins[0]);
+	settle();
+	CHECK(item(root, clients, 0) == wins[1]);
+}
+
 int
 main(void)
 {
@@ -247,6 +293,8 @@ main(void)
 	while (!(attrs(root).all_event_masks & EnterWindowMask))
 		usleep(1000);
 	fence = window(0, 0);
+	state = atom("_NET_WM_STATE");
+	hidden = atom("_NET_WM_STATE_HIDDEN");
 	active = atom("_NET_ACTIVE_WINDOW");
 	clients = atom("_NET_CLIENT_LIST");
 	stack = atom("_NET_CLIENT_LIST_STACKING");
@@ -254,6 +302,7 @@ main(void)
 	focus_and_geometry();
 	restart_binding();
 	oversized_placement();
+	visibility();
 	XCloseDisplay(dpy);
 	puts("X11 checks passed");
 	return 0;
