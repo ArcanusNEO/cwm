@@ -38,7 +38,8 @@ static int			 client_has_above(struct screen_ctx *);
 static struct client_ctx	*client_highest_normal(struct screen_ctx *);
 static struct client_ctx	*client_lowest_above(struct screen_ctx *);
 static void			 client_ignore_transients(struct client_ctx *);
-static void			 client_publish_visibility(struct client_ctx *, int);
+static void			 client_publish_visibility(struct client_ctx *, int,
+				     const xcb_get_property_cookie_t *);
 static void			 client_read_transient(struct client_ctx *);
 static void			 client_placement(struct client_ctx *);
 static void			 client_mwm_hints(struct client_ctx *);
@@ -130,7 +131,7 @@ client_init(Window win, struct screen_ctx *sc)
 	xu_get_wm_state(cc->win, &state);
 	if (state == IconicState && !(cc->flags & CLIENT_IGNORE)) {
 		if (wattr.map_state == IsUnmapped)
-			client_publish_visibility(cc, 0);
+			client_publish_visibility(cc, 0, NULL);
 		else
 			client_hide(cc);
 	} else {
@@ -1005,21 +1006,30 @@ client_consume_unmap(struct client_ctx *cc, unsigned long serial)
 void
 client_hide(struct client_ctx *cc)
 {
-	if (cc->flags & CLIENT_IGNORE)
-		return;
-	client_unmap(cc);
-	client_publish_visibility(cc, 0);
+	if (!(cc->flags & CLIENT_IGNORE))
+		client_set_visibility(cc, 0, NULL);
 }
 
 void
 client_map(struct client_ctx *cc)
 {
-	XMapWindow(X_Dpy, cc->win);
-	client_publish_visibility(cc, 1);
+	client_set_visibility(cc, 1, NULL);
+}
+
+void
+client_set_visibility(struct client_ctx *cc, int visible,
+    const xcb_get_property_cookie_t *cookie)
+{
+	if (visible)
+		XMapWindow(X_Dpy, cc->win);
+	else
+		client_unmap(cc);
+	client_publish_visibility(cc, visible, cookie);
 }
 
 static void
-client_publish_visibility(struct client_ctx *cc, int visible)
+client_publish_visibility(struct client_ctx *cc, int visible,
+    const xcb_get_property_cookie_t *cookie)
 {
 	int	was_hidden = cc->flags & CLIENT_HIDDEN;
 
@@ -1033,7 +1043,9 @@ client_publish_visibility(struct client_ctx *cc, int visible)
 		}
 	}
 
-	if (was_hidden != (cc->flags & CLIENT_HIDDEN))
+	if (cookie != NULL)
+		xu_ewmh_publish_net_wm_state(cc, *cookie);
+	else if (was_hidden != (cc->flags & CLIENT_HIDDEN))
 		xu_ewmh_set_net_wm_state(cc);
 	xu_set_wm_state(cc->win, visible ? NormalState : IconicState);
 	if (visible)
