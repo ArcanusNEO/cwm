@@ -32,6 +32,7 @@
 #include "calmwm.h"
 
 static void			 client_class_hint(struct client_ctx *);
+static void			 client_set_visibility(struct client_ctx *, int);
 static void			 client_placement(struct client_ctx *);
 static void			 client_mwm_hints(struct client_ctx *);
 
@@ -40,7 +41,7 @@ client_init(Window win, struct screen_ctx *sc)
 {
 	struct client_ctx	*cc;
 	XWindowAttributes	 wattr;
-	int			 mapped;
+	int			 mapped, scanning = (sc != NULL);
 	long			 state;
 
 	if (win == None)
@@ -124,6 +125,8 @@ client_init(Window win, struct screen_ctx *sc)
 	xu_get_wm_state(cc->win, &state);
 	if (state == IconicState)
 		client_hide(cc);
+	else if (scanning)
+		client_map(cc);
 	else
 		client_show(cc);
 
@@ -600,24 +603,44 @@ client_ptr_save(struct client_ctx *cc)
 void
 client_hide(struct client_ctx *cc)
 {
-	XUnmapWindow(X_Dpy, cc->win);
+	client_set_visibility(cc, 0);
+}
 
-	if (cc->flags & CLIENT_ACTIVE) {
-		cc->flags &= ~CLIENT_ACTIVE;
-		xu_ewmh_net_active_window(cc->sc, None);
+void
+client_map(struct client_ctx *cc)
+{
+	client_set_visibility(cc, 1);
+}
+
+static void
+client_set_visibility(struct client_ctx *cc, int visible)
+{
+	int	was_hidden = cc->flags & CLIENT_HIDDEN;
+
+	if (visible) {
+		XMapWindow(X_Dpy, cc->win);
+		cc->flags &= ~CLIENT_HIDDEN;
+	} else {
+		XUnmapWindow(X_Dpy, cc->win);
+		cc->flags |= CLIENT_HIDDEN;
+		if (cc->flags & CLIENT_ACTIVE) {
+			cc->flags &= ~CLIENT_ACTIVE;
+			xu_ewmh_net_active_window(cc->sc, None);
+		}
 	}
-	cc->flags |= CLIENT_HIDDEN;
-	xu_set_wm_state(cc->win, IconicState);
+
+	if (was_hidden != (cc->flags & CLIENT_HIDDEN))
+		xu_ewmh_set_net_wm_state(cc);
+	xu_set_wm_state(cc->win, visible ? NormalState : IconicState);
+	if (visible)
+		client_draw_border(cc);
 }
 
 void
 client_show(struct client_ctx *cc)
 {
-	XMapRaised(X_Dpy, cc->win);
-
-	cc->flags &= ~CLIENT_HIDDEN;
-	xu_set_wm_state(cc->win, NormalState);
-	client_draw_border(cc);
+	client_raise(cc);
+	client_map(cc);
 }
 
 void
