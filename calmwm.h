@@ -51,6 +51,7 @@ size_t strlcpy(char *, const char *, size_t);
 #include <X11/cursorfont.h>
 #include <X11/extensions/Xrandr.h>
 #include <X11/keysym.h>
+#include <xcb/xproto.h>
 
 #define LOG_DEBUG0(...)	log_debug(0, __func__, __VA_ARGS__)
 #define LOG_DEBUG1(...)	log_debug(1, __func__, __VA_ARGS__)
@@ -447,6 +448,8 @@ int			 client_inbound(struct client_ctx *, int, int);
 struct client_ctx	*client_init(Window, struct screen_ctx *);
 void			 client_lower(struct client_ctx *);
 void			 client_map(struct client_ctx *);
+void			 client_set_visibility(struct client_ctx *, int,
+			     const xcb_get_property_cookie_t *);
 void			 client_move(struct client_ctx *);
 void			 client_mtf(struct client_ctx *);
 struct client_ctx	*client_next(struct client_ctx *);
@@ -624,7 +627,9 @@ void			 xu_ewmh_net_current_desktop(struct screen_ctx *);
 void			 xu_ewmh_net_desktop_names(struct screen_ctx *);
 int			 xu_ewmh_get_net_wm_desktop(struct client_ctx *, long *);
 void			 xu_ewmh_set_net_wm_desktop(struct client_ctx *);
-Atom 			*xu_ewmh_get_net_wm_state(struct client_ctx *, int *);
+xcb_get_property_cookie_t xu_ewmh_request_net_wm_state(struct client_ctx *);
+void			 xu_ewmh_publish_net_wm_state(struct client_ctx *,
+			     xcb_get_property_cookie_t);
 void 			 xu_ewmh_handle_net_wm_state_msg(struct client_ctx *,
 			     int, Atom, Atom);
 void 			 xu_ewmh_set_net_wm_state(struct client_ctx *);

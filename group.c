@@ -59,18 +59,30 @@ group_assign(struct group_ctx *gc, struct client_ctx *cc)
 static void
 group_set_visibility(struct group_ctx *gc, int visible)
 {
+	struct {
+		struct client_ctx		*cc;
+		xcb_get_property_cookie_t	 cookie;
+	} batch[64];
 	struct client_ctx	*cc;
+	size_t			 i, n;
 	int			 hidden = visible ? 0 : CLIENT_HIDDEN;
 
-	TAILQ_FOREACH(cc, &gc->sc->clientq, entry) {
-		if (cc->gc != gc ||
-		    (cc->flags & (CLIENT_STICKY | CLIENT_IGNORE)) ||
-		    (cc->flags & CLIENT_HIDDEN) == hidden)
-			continue;
-		if (visible)
-			client_map(cc);
-		else
-			client_hide(cc);
+	/* Send the reads together; consume every reply within this group action. */
+	cc = TAILQ_FIRST(&gc->sc->clientq);
+	while (cc != NULL) {
+		for (n = 0; cc != NULL && n < nitems(batch);
+		    cc = TAILQ_NEXT(cc, entry)) {
+			if (cc->gc != gc ||
+			    (cc->flags & (CLIENT_STICKY | CLIENT_IGNORE)) ||
+			    (cc->flags & CLIENT_HIDDEN) == hidden)
+				continue;
+			batch[n].cc = cc;
+			batch[n].cookie = xu_ewmh_request_net_wm_state(cc);
+			n++;
+		}
+		for (i = 0; i < n; i++)
+			client_set_visibility(batch[i].cc, visible,
+			    &batch[i].cookie);
 	}
 }
 

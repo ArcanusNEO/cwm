@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include "calmwm.h"
+#include <X11/Xlib-xcb.h>
 
 void
 xu_ptr_get(Window win, int *x, int *y)
@@ -421,30 +422,38 @@ xu_ewmh_set_net_wm_desktop(struct client_ctx *cc)
 	    XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&num, 1);
 }
 
-Atom *
-xu_ewmh_get_net_wm_state(struct client_ctx *cc, int *n)
+xcb_get_property_cookie_t
+xu_ewmh_request_net_wm_state(struct client_ctx *cc)
 {
-	Atom		*state, *p = NULL, type;
-	unsigned long	 count, extra;
-	int		 format;
+	return xcb_get_property(XGetXCBConnection(X_Dpy), 0, cc->win,
+	    ewmh[_NET_WM_STATE], XCB_ATOM_ATOM, 0, INT_MAX / 4);
+}
+
+static Atom *
+xu_ewmh_read_net_wm_state(xcb_get_property_cookie_t cookie, int *n)
+{
+	xcb_get_property_reply_t	*reply;
+	const xcb_atom_t		*value;
+	Atom				*atoms = NULL;
+	int				 i;
 
 	*n = -1;
-	if (XGetWindowProperty(X_Dpy, cc->win, ewmh[_NET_WM_STATE], 0,
-	    INT_MAX / 4, False, XA_ATOM, &type, &format, &count, &extra,
-	    (unsigned char **)&p) != Success)
+	if ((reply = xcb_get_property_reply(XGetXCBConnection(X_Dpy),
+	    cookie, NULL)) == NULL)
 		return NULL;
-
 	*n = 0;
-	if (type != XA_ATOM || format != 32 || count == 0) {
-		XFree(p);
-		return NULL;
+	if (reply->type == XCB_ATOM_ATOM && reply->format == 32 &&
+	    reply->value_len > 0) {
+		*n = reply->value_len;
+		value = xcb_get_property_value(reply);
+		atoms = xreallocarray(NULL, *n, sizeof(*atoms));
+		/* XCB atoms are 32 bits; Xlib Atoms may be wider. */
+		for (i = 0; i < *n; i++)
+			atoms[i] = value[i];
 	}
-	*n = count;
-	state = xreallocarray(NULL, *n, sizeof(Atom));
-	(void)memcpy(state, p, *n * sizeof(Atom));
-	XFree((char *)p);
+	free(reply);
 
-	return state;
+	return atoms;
 }
 
 void
@@ -531,7 +540,7 @@ xu_ewmh_restore_net_wm_state(struct client_ctx *cc)
 	Atom	*atoms;
 	int	 i, n;
 
-	atoms = xu_ewmh_get_net_wm_state(cc, &n);
+	atoms = xu_ewmh_read_net_wm_state(xu_ewmh_request_net_wm_state(cc), &n);
 	/*
 	 * State toggles below rewrite the property.  Establish the layer first
 	 * so they preserve MODAL regardless of its position in the snapshot.
@@ -571,10 +580,17 @@ xu_ewmh_restore_net_wm_state(struct client_ctx *cc)
 void
 xu_ewmh_set_net_wm_state(struct client_ctx *cc)
 {
+	xu_ewmh_publish_net_wm_state(cc, xu_ewmh_request_net_wm_state(cc));
+}
+
+void
+xu_ewmh_publish_net_wm_state(struct client_ctx *cc,
+    xcb_get_property_cookie_t cookie)
+{
 	Atom	*atoms, *oatoms;
 	int	 n, i, j, modal = 0;
 
-	oatoms = xu_ewmh_get_net_wm_state(cc, &n);
+	oatoms = xu_ewmh_read_net_wm_state(cookie, &n);
 	if (n < 0)
 		return;
 	atoms = xreallocarray(NULL, (n + _NET_WM_STATES_NITEMS), sizeof(Atom));

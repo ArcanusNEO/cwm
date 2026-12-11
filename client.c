@@ -41,7 +41,6 @@ static int			 client_recent_popup_geom(struct screen_ctx *,
 				     Window, struct geom *);
 static void			 client_ignore_transients(struct client_ctx *);
 static void			 client_read_transient(struct client_ctx *);
-static void			 client_set_visibility(struct client_ctx *, int);
 static void			 client_placement(struct client_ctx *);
 static void			 client_mwm_hints(struct client_ctx *);
 
@@ -935,17 +934,18 @@ void
 client_hide(struct client_ctx *cc)
 {
 	if (!(cc->flags & CLIENT_IGNORE))
-		client_set_visibility(cc, 0);
+		client_set_visibility(cc, 0, NULL);
 }
 
 void
 client_map(struct client_ctx *cc)
 {
-	client_set_visibility(cc, 1);
+	client_set_visibility(cc, 1, NULL);
 }
 
-static void
-client_set_visibility(struct client_ctx *cc, int visible)
+void
+client_set_visibility(struct client_ctx *cc, int visible,
+    const xcb_get_property_cookie_t *cookie)
 {
 	int	was_hidden = cc->flags & CLIENT_HIDDEN;
 
@@ -961,7 +961,9 @@ client_set_visibility(struct client_ctx *cc, int visible)
 		}
 	}
 
-	if (was_hidden != (cc->flags & CLIENT_HIDDEN))
+	if (cookie != NULL)
+		xu_ewmh_publish_net_wm_state(cc, *cookie);
+	else if (was_hidden != (cc->flags & CLIENT_HIDDEN))
 		xu_ewmh_set_net_wm_state(cc);
 	xu_set_wm_state(cc->win, visible ? NormalState : IconicState);
 	if (visible)
