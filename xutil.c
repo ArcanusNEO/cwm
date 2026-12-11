@@ -422,12 +422,22 @@ xu_ewmh_set_net_wm_desktop(struct client_ctx *cc)
 Atom *
 xu_ewmh_get_net_wm_state(struct client_ctx *cc, int *n)
 {
-	Atom	*state, *p = NULL;
+	Atom		*state, *p = NULL, type;
+	unsigned long	 count, extra;
+	int		 format;
 
-	if ((*n = xu_get_prop(cc->win, ewmh[_NET_WM_STATE], XA_ATOM, 64L,
-	    (unsigned char **)&p)) <= 0)
+	*n = -1;
+	if (XGetWindowProperty(X_Dpy, cc->win, ewmh[_NET_WM_STATE], 0,
+	    INT_MAX / 4, False, XA_ATOM, &type, &format, &count, &extra,
+	    (unsigned char **)&p) != Success)
 		return NULL;
 
+	*n = 0;
+	if (type != XA_ATOM || format != 32 || count == 0) {
+		XFree(p);
+		return NULL;
+	}
+	*n = count;
 	state = xreallocarray(NULL, *n, sizeof(Atom));
 	(void)memcpy(state, p, *n * sizeof(Atom));
 	XFree((char *)p);
@@ -454,9 +464,6 @@ xu_ewmh_handle_net_wm_state_msg(struct client_ctx *cc, int action,
 		{ _NET_WM_STATE_MAXIMIZED_HORZ,
 			CLIENT_HMAXIMIZED,
 			client_toggle_hmaximize },
-		{ _NET_WM_STATE_HIDDEN,
-			CLIENT_HIDDEN,
-			client_toggle_hidden },
 		{ _NET_WM_STATE_FULLSCREEN,
 			CLIENT_FULLSCREEN,
 			client_toggle_fullscreen },
@@ -493,11 +500,12 @@ xu_ewmh_handle_net_wm_state_msg(struct client_ctx *cc, int action,
 	}
 }
 
-void
+/* HIDDEN is published by the WM, never applied as a client request. */
+int
 xu_ewmh_restore_net_wm_state(struct client_ctx *cc)
 {
 	Atom	*atoms;
-	int	 i, n;
+	int	 i, n, had_hidden = 0;
 
 	atoms = xu_ewmh_get_net_wm_state(cc, &n);
 	for (i = 0; i < n; i++) {
@@ -508,7 +516,7 @@ xu_ewmh_restore_net_wm_state(struct client_ctx *cc)
 		if (atoms[i] == ewmh[_NET_WM_STATE_MAXIMIZED_HORZ])
 			client_toggle_hmaximize(cc);
 		if (atoms[i] == ewmh[_NET_WM_STATE_HIDDEN])
-			client_toggle_hidden(cc);
+			had_hidden = 1;
 		if (atoms[i] == ewmh[_NET_WM_STATE_FULLSCREEN])
 			client_toggle_fullscreen(cc);
 		if (atoms[i] == ewmh[_NET_WM_STATE_DEMANDS_ATTENTION])
@@ -521,6 +529,7 @@ xu_ewmh_restore_net_wm_state(struct client_ctx *cc)
 			client_toggle_freeze(cc);
 	}
 	free(atoms);
+	return had_hidden;
 }
 
 void
@@ -530,6 +539,8 @@ xu_ewmh_set_net_wm_state(struct client_ctx *cc)
 	int	 n, i, j;
 
 	oatoms = xu_ewmh_get_net_wm_state(cc, &n);
+	if (n < 0)
+		return;
 	atoms = xreallocarray(NULL, (n + _NET_WM_STATES_NITEMS), sizeof(Atom));
 	for (i = j = 0; i < n; i++) {
 		if (oatoms[i] != ewmh[_NET_WM_STATE_STICKY] &&

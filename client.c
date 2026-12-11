@@ -32,6 +32,7 @@
 #include "calmwm.h"
 
 static void			 client_class_hint(struct client_ctx *);
+static void			 client_publish_visibility(struct client_ctx *, int);
 static void			 client_placement(struct client_ctx *);
 static void			 client_mwm_hints(struct client_ctx *);
 static void			 client_wm_protocols(struct client_ctx *);
@@ -41,7 +42,7 @@ client_init(Window win, struct screen_ctx *sc)
 {
 	struct client_ctx	*cc;
 	XWindowAttributes	 wattr;
-	int			 mapped;
+	int			 mapped, scanning = (sc != NULL), had_hidden;
 	long			 state;
 
 	if (win == None)
@@ -74,6 +75,7 @@ client_init(Window win, struct screen_ctx *sc)
 	cc->initial_state = 0;
 	memset(&cc->hint, 0, sizeof(cc->hint));
 	TAILQ_INIT(&cc->nameq);
+	SIMPLEQ_INIT(&cc->unmapq);
 
 	cc->geom.x = wattr.x;
 	cc->geom.y = wattr.y;
@@ -119,13 +121,22 @@ client_init(Window win, struct screen_ctx *sc)
 
 	xu_ewmh_net_client_list(sc);
 	xu_ewmh_net_client_list_stacking(sc);
-	xu_ewmh_restore_net_wm_state(cc);
+	had_hidden = xu_ewmh_restore_net_wm_state(cc);
 
 	xu_get_wm_state(cc->win, &state);
-	if (state == IconicState)
-		client_hide(cc);
-	else
-		client_show(cc);
+	if (state == IconicState) {
+		if (wattr.map_state == IsUnmapped)
+			client_publish_visibility(cc, 0);
+		else
+			client_hide(cc);
+	} else {
+		if (had_hidden)
+			xu_ewmh_set_net_wm_state(cc);
+		if (scanning)
+			client_map(cc);
+		else
+			client_show(cc);
+	}
 
 	if (mapped) {
 		if (cc->gc) {
@@ -209,6 +220,7 @@ void
 client_remove(struct client_ctx *cc)
 {
 	struct screen_ctx	*sc = cc->sc;
+	struct unmap_request	*req;
 	struct winname		*wn;
 
 	TAILQ_REMOVE(&sc->clientq, cc, entry);
@@ -219,6 +231,10 @@ client_remove(struct client_ctx *cc)
 	if (cc->flags & CLIENT_ACTIVE)
 		xu_ewmh_net_active_window(sc, None);
 
+	while ((req = SIMPLEQ_FIRST(&cc->unmapq)) != NULL) {
+		SIMPLEQ_REMOVE_HEAD(&cc->unmapq, entry);
+		free(req);
+	}
 	while ((wn = TAILQ_FIRST(&cc->nameq)) != NULL) {
 		TAILQ_REMOVE(&cc->nameq, wn, entry);
 		free(wn->name);
@@ -274,13 +290,6 @@ client_toggle_freeze(struct client_ctx *cc)
 		return;
 
 	cc->flags ^= CLIENT_FREEZE;
-	xu_ewmh_set_net_wm_state(cc);
-}
-
-void
-client_toggle_hidden(struct client_ctx *cc)
-{
-	cc->flags ^= CLIENT_HIDDEN;
 	xu_ewmh_set_net_wm_state(cc);
 }
 
@@ -541,27 +550,80 @@ client_ptr_save(struct client_ctx *cc)
 	}
 }
 
+static void
+client_unmap(struct client_ctx *cc)
+{
+	struct unmap_request	*req;
+
+	if (cc->flags & CLIENT_HIDDEN)
+		return;
+	/* Several hide/show pairs may precede the first UnmapNotify. */
+	req = xmalloc(sizeof(*req));
+	req->serial = XNextRequest(X_Dpy);
+	XUnmapWindow(X_Dpy, cc->win);
+	SIMPLEQ_INSERT_TAIL(&cc->unmapq, req, entry);
+}
+
+int
+client_consume_unmap(struct client_ctx *cc, unsigned long serial)
+{
+	struct unmap_request	*req;
+	int			 match;
+
+	/* Drop older requests that generated no event, allowing for wrap. */
+	while ((req = SIMPLEQ_FIRST(&cc->unmapq)) != NULL) {
+		if (serial - req->serial > ULONG_MAX / 2)
+			break;
+		match = (serial == req->serial);
+		SIMPLEQ_REMOVE_HEAD(&cc->unmapq, entry);
+		free(req);
+		if (match)
+			return 1;
+	}
+	return 0;
+}
+
 void
 client_hide(struct client_ctx *cc)
 {
-	XUnmapWindow(X_Dpy, cc->win);
+	client_unmap(cc);
+	client_publish_visibility(cc, 0);
+}
 
-	if (cc->flags & CLIENT_ACTIVE) {
-		cc->flags &= ~CLIENT_ACTIVE;
-		xu_ewmh_net_active_window(cc->sc, None);
+void
+client_map(struct client_ctx *cc)
+{
+	XMapWindow(X_Dpy, cc->win);
+	client_publish_visibility(cc, 1);
+}
+
+static void
+client_publish_visibility(struct client_ctx *cc, int visible)
+{
+	int	was_hidden = cc->flags & CLIENT_HIDDEN;
+
+	if (visible) {
+		cc->flags &= ~CLIENT_HIDDEN;
+	} else {
+		cc->flags |= CLIENT_HIDDEN;
+		if (cc->flags & CLIENT_ACTIVE) {
+			cc->flags &= ~CLIENT_ACTIVE;
+			xu_ewmh_net_active_window(cc->sc, None);
+		}
 	}
-	cc->flags |= CLIENT_HIDDEN;
-	xu_set_wm_state(cc->win, IconicState);
+
+	if (was_hidden != (cc->flags & CLIENT_HIDDEN))
+		xu_ewmh_set_net_wm_state(cc);
+	xu_set_wm_state(cc->win, visible ? NormalState : IconicState);
+	if (visible)
+		client_draw_border(cc);
 }
 
 void
 client_show(struct client_ctx *cc)
 {
-	XMapRaised(X_Dpy, cc->win);
-
-	cc->flags &= ~CLIENT_HIDDEN;
-	xu_set_wm_state(cc->win, NormalState);
-	client_draw_border(cc);
+	client_raise(cc);
+	client_map(cc);
 }
 
 void
