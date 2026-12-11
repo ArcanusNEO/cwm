@@ -93,8 +93,9 @@ client_init(Window win, struct screen_ctx *sc)
 	client_transient(cc);
 	client_mwm_hints(cc);
 
-	if ((cc->flags & CLIENT_IGNORE))
+	if (cc->flags & CLIENT_IGNORE)
 		cc->bwidth = 0;
+	cc->sbwidth = cc->bwidth;
 	cc->dim.w = (cc->geom.w - cc->hint.basew) / cc->hint.incw;
 	cc->dim.h = (cc->geom.h - cc->hint.baseh) / cc->hint.inch;
 	cc->ptr.x = cc->geom.w / 2;
@@ -316,8 +317,8 @@ client_toggle_fullscreen(struct client_ctx *cc)
 		return;
 
 	if (cc->flags & CLIENT_FULLSCREEN) {
-		if (!(cc->flags & CLIENT_IGNORE))
-			cc->bwidth = Conf.bwidth;
+		if ((cc->flags & CLIENT_MAXFLAGS) != CLIENT_MAXIMIZED)
+			cc->bwidth = cc->sbwidth;
 		cc->geom = cc->fullgeom;
 		cc->flags &= ~(CLIENT_FULLSCREEN | CLIENT_FREEZE);
 		goto resize;
@@ -349,6 +350,7 @@ client_toggle_maximize(struct client_ctx *cc)
 		return;
 
 	if ((cc->flags & CLIENT_MAXFLAGS) == CLIENT_MAXIMIZED) {
+		cc->bwidth = cc->sbwidth;
 		cc->geom = cc->savegeom;
 		cc->flags &= ~CLIENT_MAXIMIZED;
 		goto resize;
@@ -368,6 +370,7 @@ client_toggle_maximize(struct client_ctx *cc)
 	    cc->geom.x + cc->geom.w / 2,
 	    cc->geom.y + cc->geom.h / 2, 1);
 
+	cc->bwidth = 0;
 	cc->geom.x = area.x;
 	cc->geom.y = area.y;
 	cc->geom.w = area.w - (cc->bwidth * 2);
@@ -389,20 +392,30 @@ client_toggle_vmaximize(struct client_ctx *cc)
 	if (cc->flags & CLIENT_FREEZE)
 		return;
 
+	area = screen_area(sc,
+	    cc->geom.x + cc->geom.w / 2,
+	    cc->geom.y + cc->geom.h / 2, 1);
+
 	if (cc->flags & CLIENT_VMAXIMIZED) {
 		cc->geom.y = cc->savegeom.y;
 		cc->geom.h = cc->savegeom.h;
 		cc->flags &= ~CLIENT_VMAXIMIZED;
+		/* Refit the width as the border returns. */
+		if (cc->flags & CLIENT_HMAXIMIZED) {
+			cc->bwidth = cc->sbwidth;
+			cc->geom.w = area.w - (cc->bwidth * 2);
+		}
 		goto resize;
 	}
 
 	cc->savegeom.y = cc->geom.y;
 	cc->savegeom.h = cc->geom.h;
 
-	area = screen_area(sc,
-	    cc->geom.x + cc->geom.w / 2,
-	    cc->geom.y + cc->geom.h / 2, 1);
-
+	/* Drop the border and refit the width. */
+	if (cc->flags & CLIENT_HMAXIMIZED) {
+		cc->bwidth = 0;
+		cc->geom.w = area.w;
+	}
 	cc->geom.y = area.y;
 	cc->geom.h = area.h - (cc->bwidth * 2);
 	cc->flags |= CLIENT_VMAXIMIZED;
@@ -422,20 +435,30 @@ client_toggle_hmaximize(struct client_ctx *cc)
 	if (cc->flags & CLIENT_FREEZE)
 		return;
 
+	area = screen_area(sc,
+	    cc->geom.x + cc->geom.w / 2,
+	    cc->geom.y + cc->geom.h / 2, 1);
+
 	if (cc->flags & CLIENT_HMAXIMIZED) {
 		cc->geom.x = cc->savegeom.x;
 		cc->geom.w = cc->savegeom.w;
 		cc->flags &= ~CLIENT_HMAXIMIZED;
+		/* Refit the height as the border returns. */
+		if (cc->flags & CLIENT_VMAXIMIZED) {
+			cc->bwidth = cc->sbwidth;
+			cc->geom.h = area.h - (cc->bwidth * 2);
+		}
 		goto resize;
 	}
 
 	cc->savegeom.x = cc->geom.x;
 	cc->savegeom.w = cc->geom.w;
 
-	area = screen_area(sc,
-	    cc->geom.x + cc->geom.w / 2,
-	    cc->geom.y + cc->geom.h / 2, 1);
-
+	/* Drop the border and refit the height. */
+	if (cc->flags & CLIENT_VMAXIMIZED) {
+		cc->bwidth = 0;
+		cc->geom.h = area.h;
+	}
 	cc->geom.x = area.x;
 	cc->geom.w = area.w - (cc->bwidth * 2);
 	cc->flags |= CLIENT_HMAXIMIZED;
@@ -450,6 +473,7 @@ void
 client_resize(struct client_ctx *cc, int reset)
 {
 	if (reset) {
+		cc->bwidth = cc->sbwidth;
 		cc->flags &= ~CLIENT_MAXIMIZED;
 		xu_ewmh_set_net_wm_state(cc);
 	}
@@ -966,7 +990,7 @@ client_htile(struct client_ctx *cc)
 		    ci->geom.y < area.y ||
 		    ci->geom.y > (area.y + area.h))
 			continue;
-		ci->bwidth = Conf.bwidth;
+		ci->bwidth = ci->sbwidth;
 		ci->geom.x = x;
 		ci->geom.y = area.y + mh;
 		ci->geom.w = w - (ci->bwidth * 2);
@@ -1035,7 +1059,7 @@ client_vtile(struct client_ctx *cc)
 		    ci->geom.y < area.y ||
 		    ci->geom.y > (area.y + area.h))
 			continue;
-		ci->bwidth = Conf.bwidth;
+		ci->bwidth = ci->sbwidth;
 		ci->geom.x = area.x + mw;
 		ci->geom.y = y;
 		ci->geom.w = w - (ci->bwidth * 2);

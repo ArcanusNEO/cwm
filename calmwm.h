@@ -144,6 +144,7 @@ struct client_ctx {
 	Colormap		 colormap;
 	int			 bwidth; /* border width */
 	int			 obwidth; /* original border width */
+	int			 sbwidth; /* border width when not maximized */
 	struct geom		 geom, savegeom, fullgeom;
 	struct {
 		long		 flags;	/* defined hints */

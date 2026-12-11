@@ -152,8 +152,13 @@ xev_handle_configurerequest(XEvent *ee)
 			cc->geom.x = e->x;
 		if (e->value_mask & CWY)
 			cc->geom.y = e->y;
-		if (e->value_mask & CWBorderWidth)
-			cc->bwidth = e->border_width;
+		if (e->value_mask & CWBorderWidth) {
+			cc->sbwidth = e->border_width;
+			/* Maximized and full-screen windows stay borderless. */
+			if (!(cc->flags & CLIENT_FULLSCREEN) &&
+			    (cc->flags & CLIENT_MAXFLAGS) != CLIENT_MAXIMIZED)
+				cc->bwidth = e->border_width;
+		}
 		if (e->value_mask & CWSibling)
 			wc.sibling = e->above;
 		if (e->value_mask & CWStackMode)

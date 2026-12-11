@@ -316,11 +316,17 @@ Stick current window to all groups (same as assigning to nogroup).
 .It window-fullscreen
 Full-screen current window (gap + border removed).
 .It window-maximize
-Maximize current window (gap + border honored).
+Maximize current window (gap honored, border removed).
 .It window-vmaximize
 Vertically maximize current window (gap + border honored).
+If the window is also horizontally maximized, the border is removed
+as with
+.Ic window-maximize .
 .It window-hmaximize
 Horizontally maximize current window (gap + border honored).
+If the window is also vertically maximized, the border is removed
+as with
+.Ic window-maximize .
 .It window-htile
 Current window is placed at the top of the screen, maximized
 horizontally and resized to

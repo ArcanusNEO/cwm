@@ -212,6 +212,7 @@ kbfunc_client_resize_kb(void *ctx, struct cargs *cargs)
 	struct client_ctx	*cc = ctx;
 	int			 mx = 0, my = 0;
 	int			 amt = 1;
+	int			 inset = 0;
 	long long		 w, h;
 
 	if (cc->flags & CLIENT_FREEZE)
@@ -222,8 +223,11 @@ kbfunc_client_resize_kb(void *ctx, struct cargs *cargs)
 
 	kbfunc_amount(cargs->flag, amt, &mx, &my);
 
-	w = cc->geom.w + (long long)mx * cc->hint.incw;
-	h = cc->geom.h + (long long)my * cc->hint.inch;
+	/* Keep the outer size as a full maximize's border returns. */
+	if ((cc->flags & CLIENT_MAXFLAGS) == CLIENT_MAXIMIZED)
+		inset = 2 * (cc->sbwidth - cc->bwidth);
+	w = cc->geom.w + (long long)mx * cc->hint.incw - inset;
+	h = cc->geom.h + (long long)my * cc->hint.inch - inset;
 	cc->geom.w = kbfunc_resize_dim(MAX(w, cc->hint.minw));
 	cc->geom.h = kbfunc_resize_dim(MAX(h, cc->hint.minh));
 	if (cc->geom.x + cc->geom.w + cc->bwidth - 1 < 0)
@@ -244,14 +248,19 @@ kbfunc_client_resize_mb(void *ctx, struct cargs *cargs)
 	Time			 ltime = 0;
 	struct screen_ctx	*sc = cc->sc;
 	int			 resize = 1;
+	int			 shrink = 0;
 
 	if (cc->flags & CLIENT_FREEZE)
 		return;
 
+	/* Start on the border that client_resize(cc, 1) restores. */
+	if ((cc->flags & CLIENT_MAXFLAGS) == CLIENT_MAXIMIZED)
+		shrink = cc->sbwidth - cc->bwidth;
+
 	client_raise(cc);
 	client_ptr_save(cc);
 
-	xu_ptr_set(cc->win, cc->geom.w, cc->geom.h);
+	xu_ptr_set(cc->win, cc->geom.w - shrink, cc->geom.h - shrink);
 
 	if (XGrabPointer(X_Dpy, sc->rootwin, False, MOUSEMASK,
 	    GrabModeAsync, GrabModeAsync, None, Conf.cursor[CF_RESIZE],
@@ -270,9 +279,9 @@ kbfunc_client_resize_mb(void *ctx, struct cargs *cargs)
 			ltime = ev.xmotion.time;
 
 			cc->geom.w = kbfunc_resize_dim(
-			    ev.xmotion.x_root - cc->geom.x - cc->bwidth);
+			    ev.xmotion.x_root - cc->geom.x - cc->sbwidth);
 			cc->geom.h = kbfunc_resize_dim(
-			    ev.xmotion.y_root - cc->geom.y - cc->bwidth);
+			    ev.xmotion.y_root - cc->geom.y - cc->sbwidth);
 			client_apply_sizehints(cc);
 			cc->geom.w = kbfunc_resize_dim(cc->geom.w);
 			cc->geom.h = kbfunc_resize_dim(cc->geom.h);
