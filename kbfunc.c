@@ -475,15 +475,12 @@ kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 		newcc->ptr.y = newcc->geom.h / 2;
 	}
 
-	/* When no client is active, warp pointer to last active. */
-	if (oldcc->flags & (CLIENT_ACTIVE))
-		client_ptr_warp(newcc);
-	else if (oldcc->flags & (CLIENT_SKIP_CYCLE))
-		client_ptr_warp(newcc);
-	else {
+	/* When no client is active, return to the last active one. */
+	if (!(oldcc->flags & (CLIENT_ACTIVE | CLIENT_SKIP_CYCLE))) {
 		client_raise(oldcc);
-		client_ptr_warp(oldcc);
+		newcc = oldcc;
 	}
+	client_focus(newcc, cargs->time);
 }
 
 void
@@ -568,7 +565,7 @@ kbfunc_menu_client(void *ctx, struct cargs *cargs)
 		client_show(cc);
 		if ((old_cc = client_current(sc)) != NULL)
 			client_ptr_save(old_cc);
-		client_ptr_warp(cc);
+		client_focus(cc, CurrentTime);
 	}
 
 	menuq_clear(&menuq);

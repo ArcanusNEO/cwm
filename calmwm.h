@@ -229,6 +229,7 @@ struct screen_ctx {
 	int			 which;
 	Window			 rootwin;
 	int			 cycling;
+	unsigned long		 focus_serial; /* first request after explicit selection */
 	int			 hideall;
 	int			 snapdist;
 	struct geom		 view; /* viewable area */
@@ -253,6 +254,7 @@ TAILQ_HEAD(screen_q, screen_ctx);
 struct cargs {
 	char		*cmd;
 	int		 flag;
+	Time		 time;
 	enum {
 		CWM_XEV_KEY,
 		CWM_XEV_BTN
@@ -415,7 +417,6 @@ enum net_wm_state {
 };
 
 extern Display				*X_Dpy;
-extern Time				 Last_Event_Time;
 extern Atom				 cwmh[CWMH_NITEMS];
 extern Atom				 ewmh[EWMH_NITEMS];
 extern struct screen_q			 Screenq;
@@ -429,6 +430,7 @@ void			 client_config(struct client_ctx *);
 struct client_ctx	*client_current(struct screen_ctx *);
 void			 client_draw_border(struct client_ctx *);
 struct client_ctx	*client_find(Window);
+void			 client_focus(struct client_ctx *, Time);
 void			 client_get_sizehints(struct client_ctx *);
 void			 client_hide(struct client_ctx *);
 void 			 client_htile(struct client_ctx *);
@@ -445,7 +447,7 @@ void			 client_ptr_warp(struct client_ctx *);
 void			 client_raise(struct client_ctx *);
 void			 client_remove(struct client_ctx *);
 void			 client_resize(struct client_ctx *, int);
-void			 client_set_active(struct client_ctx *);
+int			 client_set_active(struct client_ctx *, Time);
 void			 client_set_name(struct client_ctx *);
 void			 client_show(struct client_ctx *);
 int			 client_snapcalc(int, int, int, int, int);
@@ -462,6 +464,7 @@ void			 client_transient(struct client_ctx *);
 void			 client_urgency(struct client_ctx *);
 void 			 client_vtile(struct client_ctx *);
 void			 client_wm_hints(struct client_ctx *);
+void			 client_wm_protocols(struct client_ctx *);
 
 void			 group_assign(struct group_ctx *, struct client_ctx *);
 int			 group_autogroup(struct client_ctx *);

@@ -222,6 +222,8 @@ xev_handle_propertynotify(XEvent *ee)
 		default:
 			if (e->atom == ewmh[_NET_WM_NAME])
 				client_set_name(cc);
+			else if (e->atom == cwmh[WM_PROTOCOLS])
+				client_wm_protocols(cc);
 			break;
 		}
 	} else {
@@ -240,10 +242,17 @@ xev_handle_enternotify(XEvent *ee)
 
 	LOG_DEBUG3("window: 0x%lx", e->window);
 
-	Last_Event_Time = e->time;
+	/* Crossings caused by a client's pointer grab/ungrab are not pointer
+	 * movement; acting on them re-focuses the window on every grab. */
+	if (e->mode == NotifyGrab || e->mode == NotifyUngrab)
+		return;
 
-	if ((cc = client_find(e->window)) != NULL)
-		client_set_active(cc);
+	if ((cc = client_find(e->window)) != NULL) {
+		if (cc->sc->focus_serial && e->serial < cc->sc->focus_serial)
+			return;
+		cc->sc->focus_serial = 0;
+		client_set_active(cc, e->time);
+	}
 }
 
 static void
@@ -268,6 +277,7 @@ xev_handle_buttonpress(XEvent *ee)
 	}
 	if (mb == NULL)
 		return;
+	mb->cargs->time = e->time;
 	mb->cargs->xev = CWM_XEV_BTN;
 	switch (mb->context) {
 	case CWM_CONTEXT_CC:
@@ -337,11 +347,14 @@ xev_handle_keypress(XEvent *ee)
 	}
 	if (kb == NULL)
 		return;
+	kb->cargs->time = e->time;
 	kb->cargs->xev = CWM_XEV_KEY;
 	switch (kb->context) {
 	case CWM_CONTEXT_CC:
-		if (((cc = client_find(e->subwindow)) == NULL) &&
-		    ((cc = client_current(sc)) == NULL))
+		/* The focused window may be behind an always-on-top window. */
+		if ((cc = client_current(sc)) == NULL &&
+		    ((cc = client_find(e->subwindow)) == NULL ||
+		    (cc->flags & CLIENT_IGNORE)))
 			return;
 		(*kb->callback)(cc, kb->cargs);
 		break;
@@ -414,7 +427,8 @@ xev_handle_clientmessage(XEvent *ee)
 			if ((old_cc = client_current(NULL)) != NULL)
 				client_ptr_save(old_cc);
 			client_show(cc);
-			client_ptr_warp(cc);
+			/* A stale client timestamp would make the server ignore focus. */
+			client_focus(cc, CurrentTime);
 		}
 	} else if (e->message_type == ewmh[_NET_WM_DESKTOP]) {
 		if ((cc = client_find(e->window)) != NULL) {

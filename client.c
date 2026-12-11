@@ -34,7 +34,6 @@
 static void			 client_class_hint(struct client_ctx *);
 static void			 client_placement(struct client_ctx *);
 static void			 client_mwm_hints(struct client_ctx *);
-static void			 client_wm_protocols(struct client_ctx *);
 
 struct client_ctx *
 client_init(Window win, struct screen_ctx *sc)
@@ -233,24 +232,41 @@ client_remove(struct client_ctx *cc)
 	free(cc);
 }
 
-void
-client_set_active(struct client_ctx *cc)
+static Bool
+client_active_notify(Display *dpy, XEvent *ev, XPointer arg)
+{
+	return ev->type == PropertyNotify &&
+	    ev->xproperty.atom == ewmh[_NET_ACTIVE_WINDOW] &&
+	    ev->xproperty.serial == *(unsigned long *)arg;
+}
+
+int
+client_set_active(struct client_ctx *cc, Time time)
 {
 	struct screen_ctx	*sc = cc->sc;
 	struct client_ctx	*oldcc;
+	unsigned long		 serial;
+	XEvent			 ev;
 
 	if (cc->flags & CLIENT_HIDDEN)
-		return;
+		return 0;
 
 	XInstallColormap(X_Dpy, cc->colormap);
 
+	serial = NextRequest(X_Dpy);
+	xu_ewmh_net_active_window(sc, cc->win);
+	if (time == CurrentTime && (cc->flags & CLIENT_WM_TAKE_FOCUS)) {
+		/* ICCCM requires a server timestamp, even for an untimed request. */
+		XIfEvent(X_Dpy, &ev, client_active_notify, (XPointer)&serial);
+		time = ev.xproperty.time;
+	}
 	if ((cc->flags & CLIENT_INPUT) ||
 	    (!(cc->flags & CLIENT_WM_TAKE_FOCUS))) {
 		XSetInputFocus(X_Dpy, cc->win,
-		    RevertToPointerRoot, CurrentTime);
+		    RevertToPointerRoot, time);
 	}
 	if (cc->flags & CLIENT_WM_TAKE_FOCUS)
-		xu_send_clientmsg(cc->win, cwmh[WM_TAKE_FOCUS], Last_Event_Time);
+		xu_send_clientmsg(cc->win, cwmh[WM_TAKE_FOCUS], time);
 
 	if ((oldcc = client_current(sc)) != NULL) {
 		oldcc->flags &= ~CLIENT_ACTIVE;
@@ -265,7 +281,21 @@ client_set_active(struct client_ctx *cc)
 	cc->flags &= ~CLIENT_URGENCY;
 	client_draw_border(cc);
 	conf_grab_mouse(cc->win);
-	xu_ewmh_net_active_window(sc, cc->win);
+	return 1;
+}
+
+void
+client_focus(struct client_ctx *cc, Time time)
+{
+	unsigned long	serial;
+
+	if (!(cc->flags & CLIENT_IGNORE))
+		client_ptr_warp(cc);
+
+	/* A crossing queued by the raise or warp must not undo the selection. */
+	serial = NextRequest(X_Dpy);
+	if (client_set_active(cc, time))
+		cc->sc->focus_serial = serial;
 }
 
 void
@@ -642,12 +672,13 @@ client_class_hint(struct client_ctx *cc)
 	}
 }
 
-static void
+void
 client_wm_protocols(struct client_ctx *cc)
 {
 	Atom	*p;
 	int	 i, j;
 
+	cc->flags &= ~(CLIENT_WM_DELETE_WINDOW | CLIENT_WM_TAKE_FOCUS);
 	if (XGetWMProtocols(X_Dpy, cc->win, &p, &j)) {
 		for (i = 0; i < j; i++) {
 			if (p[i] == cwmh[WM_DELETE_WINDOW])

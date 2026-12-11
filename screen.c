@@ -52,6 +52,7 @@ screen_init(int which)
 	sc->colormap = DefaultColormap(X_Dpy, sc->which);
 	sc->visual = DefaultVisual(X_Dpy, sc->which);
 	sc->cycling = 0;
+	sc->focus_serial = 0;
 	sc->hideall = 0;
 
 	conf_screen(sc);
@@ -104,7 +105,7 @@ screen_scan(struct screen_ctx *sc)
 		XFree(wins);
 	}
 	if (active)
-		client_set_active(active);
+		client_set_active(active, CurrentTime);
 }
 
 struct screen_ctx *
