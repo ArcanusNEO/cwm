@@ -104,7 +104,7 @@ screen_scan(struct screen_ctx *sc)
 		XFree(wins);
 	}
 	if (active)
-		client_set_active(active);
+		client_set_active(active, CurrentTime);
 }
 
 struct screen_ctx *

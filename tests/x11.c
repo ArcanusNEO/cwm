@@ -84,13 +84,14 @@ send(Window w, Atom prop, long action, Atom first, Atom second)
 }
 
 static void
-key_press(Window win, KeySym sym, unsigned int mods)
+key_press(Window win, KeySym sym, unsigned int mods, Time time)
 {
 	XEvent e = {0};
 
 	e.xkey.type = KeyPress;
 	e.xkey.root = root;
 	e.xkey.window = win;
+	e.xkey.time = time;
 	e.xkey.keycode = XKeysymToKeycode(dpy, sym);
 	e.xkey.state = mods;
 	XSendEvent(dpy, win, False,
@@ -100,7 +101,7 @@ key_press(Window win, KeySym sym, unsigned int mods)
 static void
 key(KeySym sym, unsigned int mods)
 {
-	key_press(root, sym, mods);
+	key_press(root, sym, mods, CurrentTime);
 	settle();
 }
 
@@ -155,7 +156,7 @@ restart_binding(void)
 
 	/* Wait for the new WM without sending a second event to wake it. */
 	XSelectInput(dpy, root, PropertyChangeMask);
-	key_press(root, XK_r, ControlMask | Mod1Mask | ShiftMask);
+	key_press(root, XK_r, ControlMask | Mod1Mask | ShiftMask, CurrentTime);
 	do {
 		XWindowEvent(dpy, root, PropertyChangeMask, &e);
 	} while (e.xproperty.atom != check);
@@ -182,14 +183,21 @@ static void
 cycle_and_reactivate(void)
 {
 	Window a = window(30, 1), b = window(300, 1);
+	XEvent e;
 
 	XMapWindow(dpy, a);
 	settle();
 	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 100, 70);
+	/* A queued cycle key can predate the focus change on map. */
+	XSelectInput(dpy, b, PropertyChangeMask);
+	XStoreName(dpy, b, "second");
+	XWindowEvent(dpy, b, PropertyChangeMask, &e);
+	XSelectInput(dpy, b, NoEventMask);
 	XMapWindow(dpy, b);
 	settle();
 	CHECK(focused(b));
-	key(XK_F4, 0);
+	key_press(root, XK_F4, 0, e.xproperty.time - 1);
+	settle();
 	CHECK(focused(a) && pointer_at(a, 100, 70));
 	/* No modifier release will follow a single-key cycle. */
 	check_keyboard_free();
@@ -215,7 +223,7 @@ open_window_menu(Window current)
 	Window menu;
 	int revert;
 
-	key_press(root, XK_slash, Mod1Mask);
+	key_press(root, XK_slash, Mod1Mask, CurrentTime);
 	XGetInputFocus(dpy, &menu, &revert);
 	while (menu == current) {
 		usleep(1000);
@@ -229,10 +237,10 @@ search_window(Window current, KeySym clear, unsigned int mods)
 {
 	Window menu = open_window_menu(current);
 
-	key_press(menu, XK_z, 0);
+	key_press(menu, XK_z, 0, CurrentTime);
 	if (clear != NoSymbol)
-		key_press(menu, clear, mods);
-	key_press(menu, XK_Return, 0);
+		key_press(menu, clear, mods, CurrentTime);
+	key_press(menu, XK_Return, 0, CurrentTime);
 	settle();
 }
 
@@ -264,11 +272,11 @@ window_menus(void)
 
 	/* List mode must not offer unrelated entries when "zz" has no match. */
 	menu = open_window_menu(b);
-	key_press(menu, XK_a, ControlMask);
-	key_press(menu, XK_z, 0);
-	key_press(menu, XK_z, 0);
-	key_press(menu, XK_Down, 0);
-	key_press(menu, XK_Return, 0);
+	key_press(menu, XK_a, ControlMask, CurrentTime);
+	key_press(menu, XK_z, 0, CurrentTime);
+	key_press(menu, XK_z, 0, CurrentTime);
+	key_press(menu, XK_Down, 0, CurrentTime);
+	key_press(menu, XK_Return, 0, CurrentTime);
 	settle();
 	CHECK(focused(b));
 	search_window(b, NoSymbol, 0);
@@ -276,9 +284,9 @@ window_menus(void)
 
 	/* With an empty query Ctrl+A still lists both windows. */
 	menu = open_window_menu(a);
-	key_press(menu, XK_a, ControlMask);
-	key_press(menu, XK_Down, 0);
-	key_press(menu, XK_Return, 0);
+	key_press(menu, XK_a, ControlMask, CurrentTime);
+	key_press(menu, XK_Down, 0, CurrentTime);
+	key_press(menu, XK_Return, 0, CurrentTime);
 	settle();
 	CHECK(focused(b));
 

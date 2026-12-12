@@ -213,6 +213,8 @@ xev_handle_propertynotify(XEvent *ee)
 		default:
 			if (e->atom == ewmh[_NET_WM_NAME])
 				client_set_name(cc);
+			else if (e->atom == cwmh[WM_PROTOCOLS])
+				client_wm_protocols(cc);
 			break;
 		}
 	} else {
@@ -231,10 +233,8 @@ xev_handle_enternotify(XEvent *ee)
 
 	LOG_DEBUG3("window: 0x%lx", e->window);
 
-	Last_Event_Time = e->time;
-
 	if ((cc = client_find(e->window)) != NULL)
-		client_set_active(cc);
+		client_set_active(cc, e->time);
 }
 
 static void
@@ -406,7 +406,7 @@ xev_handle_clientmessage(XEvent *ee)
 			if ((old_cc = client_current(NULL)) != NULL)
 				client_ptr_save(old_cc);
 			client_show(cc);
-			client_ptr_warp(cc);
+			client_focus(cc);
 		}
 	} else if (e->message_type == ewmh[_NET_WM_DESKTOP]) {
 		if ((cc = client_find(e->window)) != NULL) {
