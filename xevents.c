@@ -174,6 +174,7 @@ xev_handle_configurerequest(XEvent *ee)
 		wc.height = cc->geom.h;
 		wc.border_width = cc->bwidth;
 
+		client_clamp_stacking(cc, &e->value_mask, &wc);
 		if (e->value_mask & CWStackMode)
 			sc->stacking_dirty = 1;
 
