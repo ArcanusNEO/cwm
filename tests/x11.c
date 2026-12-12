@@ -219,6 +219,7 @@ focus_and_geometry(void)
 	XMapWindow(dpy, a);
 	XMapWindow(dpy, b);
 	settle();
+	key(XK_grave, Mod1Mask);
 	CHECK(item(root, active, 0) == b);
 	XDestroyWindow(dpy, b);
 	XDestroyWindow(dpy, a);
