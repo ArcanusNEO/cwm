@@ -52,6 +52,7 @@ screen_init(int which)
 	sc->colormap = DefaultColormap(X_Dpy, sc->which);
 	sc->visual = DefaultVisual(X_Dpy, sc->which);
 	sc->cycling = 0;
+	sc->focus_serial = 0;
 	sc->hideall = 0;
 
 	conf_screen(sc);
@@ -94,6 +95,7 @@ screen_scan(struct screen_ctx *sc)
 
 	XQueryPointer(X_Dpy, sc->rootwin, &rwin, &cwin,
 	    &rx, &ry, &wx, &wy, &mask);
+	sc->pointer_client = cwin;
 
 	if (XQueryTree(X_Dpy, sc->rootwin, &w0, &w1, &wins, &nwins)) {
 		for (i = 0; i < nwins; i++) {

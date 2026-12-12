@@ -290,10 +290,41 @@ focus_and_geometry(void)
 	settle();
 	key(XK_grave, Mod1Mask);
 	CHECK(item(root, active, 0) == b);
+	CHECK(XGrabPointer(dpy, b, False, PointerMotionMask, GrabModeAsync,
+	    GrabModeAsync, None, None, CurrentTime) == GrabSuccess);
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 20, 20);
+	XUngrabPointer(dpy, CurrentTime);
+	settle();
+	CHECK(item(root, active, 0) == a);
 	XDestroyWindow(dpy, b);
 	XDestroyWindow(dpy, a);
 	settle();
 	CHECK(item(root, clients, 0) == None && item(root, stack, 0) == None);
+}
+
+static void
+screens(void)
+{
+	Window a = window(30, 1), other = RootWindow(dpy, 1), b, focus;
+	int revert;
+
+	b = XCreateSimpleWindow(dpy, other, 0, 0, 150, 100, 0, 0, 0);
+	XMapWindow(dpy, a);
+	settle();
+	XMapWindow(dpy, b);
+	settle();
+	CHECK(item(other, active, 0) == b);
+	XMoveWindow(dpy, a, 80, 80);
+	settle();
+	CHECK(pointer_at(b, 75, 50));
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 20, 20);
+	settle();
+	XGetInputFocus(dpy, &focus, &revert);
+	CHECK(focus == a && item(other, active, 0) == None);
+	CHECK(item(root, clients, 0) == a && item(other, clients, 0) == b);
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
+	settle();
 }
 
 static void
@@ -346,6 +377,7 @@ main(void)
 	window_menus();
 	group_bindings();
 	focus_and_geometry();
+	screens();
 	restart_binding();
 	oversized_placement();
 	visibility();

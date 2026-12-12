@@ -229,11 +229,32 @@ static void
 xev_handle_enternotify(XEvent *ee)
 {
 	XCrossingEvent		*e = &ee->xcrossing;
+	struct screen_ctx	*sc;
 	struct client_ctx	*cc;
+	Window			 root, win, previous;
+	unsigned int		 mask;
+	int			 rx, ry, wx, wy;
 
 	LOG_DEBUG3("window: 0x%lx", e->window);
 
-	if ((cc = client_find(e->window)) != NULL)
+	if (e->mode == NotifyGrab || (sc = screen_find(e->root)) == NULL)
+		return;
+
+	/* Grabs can hide real crossings. Check where the pointer ended up. */
+	if (e->mode == NotifyUngrab) {
+		if (!XQueryPointer(X_Dpy, sc->rootwin, &root, &win,
+		    &rx, &ry, &wx, &wy, &mask))
+			return;
+	} else
+		win = (e->window == sc->rootwin) ? e->subwindow : e->window;
+
+	/* Track the pointer even when an explicit selection owns the focus. */
+	previous = sc->pointer_client;
+	sc->pointer_client = win;
+	if (sc->focus_serial && e->serial - sc->focus_serial > ULONG_MAX / 2)
+		return;
+	sc->focus_serial = 0;
+	if (win != previous && (cc = client_find(win)) != NULL)
 		client_set_active(cc, e->time);
 }
 
@@ -333,8 +354,10 @@ xev_handle_keypress(XEvent *ee)
 	kb->cargs->xev = CWM_XEV_KEY;
 	switch (kb->context) {
 	case CWM_CONTEXT_CC:
-		if (((cc = client_find(e->subwindow)) == NULL) &&
-		    ((cc = client_current(sc)) == NULL))
+		/* The selected window may be behind the one under the pointer. */
+		if ((cc = client_current(sc)) == NULL &&
+		    ((cc = client_find(e->subwindow)) == NULL ||
+		    (cc->flags & CLIENT_IGNORE)))
 			return;
 		(*kb->callback)(cc, kb->cargs);
 		break;

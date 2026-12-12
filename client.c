@@ -223,6 +223,8 @@ client_remove(struct client_ctx *cc)
 	struct winname		*wn;
 
 	TAILQ_REMOVE(&sc->clientq, cc, entry);
+	if (sc->pointer_client == cc->win)
+		sc->pointer_client = None;
 
 	xu_ewmh_net_client_list(sc);
 	xu_ewmh_net_client_list_stacking(sc);
@@ -255,7 +257,7 @@ client_active_notify(Display *dpy, XEvent *ev, XPointer arg)
 	    ev->xproperty.serial == *(unsigned long *)arg;
 }
 
-void
+int
 client_set_active(struct client_ctx *cc, Time time)
 {
 	struct screen_ctx	*sc = cc->sc;
@@ -264,7 +266,7 @@ client_set_active(struct client_ctx *cc, Time time)
 	XEvent			 ev;
 
 	if (cc->flags & CLIENT_HIDDEN)
-		return;
+		return 0;
 
 	XInstallColormap(X_Dpy, cc->colormap);
 
@@ -283,7 +285,12 @@ client_set_active(struct client_ctx *cc, Time time)
 	if (cc->flags & CLIENT_WM_TAKE_FOCUS)
 		xu_send_clientmsg(cc->win, cwmh[WM_TAKE_FOCUS], time);
 
-	if ((oldcc = client_current(sc)) != NULL) {
+	/* The X input focus is shared by all screens on the display. */
+	if ((oldcc = client_current(NULL)) != NULL) {
+		if (oldcc->sc != sc) {
+			oldcc->sc->pointer_client = None;
+			xu_ewmh_net_active_window(oldcc->sc, None);
+		}
 		oldcc->flags &= ~CLIENT_ACTIVE;
 		client_draw_border(oldcc);
 	}
@@ -296,15 +303,22 @@ client_set_active(struct client_ctx *cc, Time time)
 	cc->flags &= ~CLIENT_URGENCY;
 	client_draw_border(cc);
 	conf_grab_mouse(cc->win);
+	return 1;
 }
 
 void
 client_focus(struct client_ctx *cc)
 {
+	unsigned long	serial;
+
 	if (!(cc->flags & CLIENT_IGNORE))
 		client_ptr_warp(cc);
+
+	/* A crossing queued by the raise or warp must not undo the selection. */
+	serial = XNextRequest(X_Dpy);
 	/* Input queued before the last focus change has a stale timestamp. */
-	client_set_active(cc, CurrentTime);
+	if (client_set_active(cc, CurrentTime))
+		cc->sc->focus_serial = serial;
 }
 
 void
