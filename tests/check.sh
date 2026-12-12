@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+
+cleanup() {
+	if [ -n "${wm:-}" ]; then
+		kill -KILL "$wm" 2>/dev/null || :
+		wait "$wm" 2>/dev/null || :
+	fi
+	if [ -n "${server:-}" ]; then
+		kill "$server" 2>/dev/null || :
+		wait "$server" 2>/dev/null || :
+	fi
+	rm -rf "$dir"
+}
+
+dir=$(mktemp -d "${TMPDIR:-/tmp}/cwm.XXXXXXXX")
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+mkfifo "$dir/display"
+Xvfb -displayfd 3 -nolisten tcp -screen 0 800x600x24 -screen 1 1024x768x24 \
+    3>"$dir/display" 2>"$dir/log" &
+server=$!
+read -r number <"$dir/display" || { cat "$dir/log" >&2; exit 1; }
+export DISPLAY=:$number
+cat >"$dir/cwmrc" <<EOF
+borderwidth 3
+EOF
+./cwm -c "$dir/cwmrc" &
+wm=$!
+./tests/x11
+kill -0 "$wm"

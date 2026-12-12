@@ -26,8 +26,13 @@ MANPREFIX?=	${PREFIX}/share/man
 
 all: ${PROG}
 
+.PHONY: check
+check: ${PROG}
+	${CC} ${CFLAGS} ${CPPFLAGS} tests/x11.c ${LDFLAGS} -o tests/x11
+	sh tests/check.sh
+
 clean:
-	rm -f ${OBJS} ${PROG} parse.c
+	rm -f ${OBJS} ${PROG} parse.c tests/x11
 
 ${PROG}: ${OBJS}
 	${CC} ${OBJS} ${LDFLAGS} -o ${PROG}
