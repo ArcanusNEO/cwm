@@ -560,6 +560,7 @@ stacking(void)
 	send(root, desktop, 2, None, None);
 	send(root, desktop, 1, None, None);
 	settle();
+	CHECK(item(root, clients, 0) == a && item(root, stack, 1) == a);
 	CHECK(attrs(b).map_state == IsViewable);
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, b);
@@ -600,6 +601,7 @@ visibility(void)
 	XUngrabServer(dpy);
 	settle();
 	for (i = 0; i < 2; i++) {
+		CHECK(item(root, clients, i) == wins[i]);
 		CHECK(attrs(wins[i]).map_state == IsViewable);
 		CHECK(item(wins[i], state, 69) == XA_PRIMARY + i);
 		CHECK(item(wins[i], state, 70) == None);

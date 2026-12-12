@@ -129,6 +129,7 @@ group_restack(struct group_ctx *gc)
 	if (n == 0)
 		return;
 
+	sc->stacking_dirty = 1;
 	cclist = xreallocarray(NULL, n, sizeof(*cclist));
 	winlist = xreallocarray(NULL, n, sizeof(*winlist));
 

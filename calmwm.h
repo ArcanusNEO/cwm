@@ -143,6 +143,7 @@ struct unmap_request {
 
 struct client_ctx {
 	TAILQ_ENTRY(client_ctx)	 entry;
+	TAILQ_ENTRY(client_ctx)	 map_entry;
 	SLIST_ENTRY(client_ctx)	 ignore_entry; /* pending ignore propagation */
 	struct screen_ctx	*sc;
 	struct group_ctx	*gc;
@@ -244,6 +245,9 @@ struct screen_ctx {
 	struct geom		 work; /* workable area, gap-applied */
 	struct gap		 gap;
 	struct client_q		 clientq;
+	struct client_q		 mapq; /* management order, independent of MRU */
+	int			 clients_dirty;
+	int			 stacking_dirty;
 	struct region_q		 regionq;
 	struct group_q		 groupq;
 	struct group_ctx	*group_active;

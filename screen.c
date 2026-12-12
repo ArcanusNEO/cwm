@@ -44,6 +44,8 @@ screen_init(int which)
 	sc = xmalloc(sizeof(*sc));
 
 	TAILQ_INIT(&sc->clientq);
+	TAILQ_INIT(&sc->mapq);
+	sc->clients_dirty = sc->stacking_dirty = 1;
 	TAILQ_INIT(&sc->regionq);
 	TAILQ_INIT(&sc->groupq);
 
