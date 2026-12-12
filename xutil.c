@@ -257,7 +257,7 @@ xu_ewmh_net_client_list(struct screen_ctx *sc)
 	Window			*winlist;
 	int			 i = 0, j = 0;
 
-	TAILQ_FOREACH(cc, &sc->clientq, entry)
+	TAILQ_FOREACH(cc, &sc->mapq, map_entry)
 		i++;
 	if (i == 0) {
 		XDeleteProperty(X_Dpy, sc->rootwin, ewmh[_NET_CLIENT_LIST]);
@@ -265,7 +265,7 @@ xu_ewmh_net_client_list(struct screen_ctx *sc)
 	}
 
 	winlist = xreallocarray(NULL, i, sizeof(*winlist));
-	TAILQ_FOREACH(cc, &sc->clientq, entry)
+	TAILQ_FOREACH(cc, &sc->mapq, map_entry)
 		winlist[j++] = cc->win;
 	XChangeProperty(X_Dpy, sc->rootwin, ewmh[_NET_CLIENT_LIST],
 	    XA_WINDOW, 32, PropModeReplace, (unsigned char *)winlist, i);
@@ -275,25 +275,24 @@ xu_ewmh_net_client_list(struct screen_ctx *sc)
 void
 xu_ewmh_net_client_list_stacking(struct screen_ctx *sc)
 {
-	struct client_ctx	*cc;
-	Window			*winlist;
-	int			 i = 0, j;
+	Window		*wins, root, parent;
+	unsigned int	 nwins, i, n = 0;
 
-	TAILQ_FOREACH(cc, &sc->clientq, entry)
-		i++;
-	if (i == 0) {
+	if (TAILQ_EMPTY(&sc->clientq)) {
 		XDeleteProperty(X_Dpy, sc->rootwin,
 		    ewmh[_NET_CLIENT_LIST_STACKING]);
 		return;
 	}
 
-	j = i;
-	winlist = xreallocarray(NULL, i, sizeof(*winlist));
-	TAILQ_FOREACH(cc, &sc->clientq, entry)
-		winlist[--j] = cc->win;
+	/* XQueryTree already returns bottom to top, including iconic clients. */
+	if (!XQueryTree(X_Dpy, sc->rootwin, &root, &parent, &wins, &nwins))
+		return;
+	for (i = 0; i < nwins; i++)
+		if (client_find(wins[i]) != NULL)
+			wins[n++] = wins[i];
 	XChangeProperty(X_Dpy, sc->rootwin, ewmh[_NET_CLIENT_LIST_STACKING],
-	    XA_WINDOW, 32, PropModeReplace, (unsigned char *)winlist, i);
-	free(winlist);
+	    XA_WINDOW, 32, PropModeReplace, (unsigned char *)wins, n);
+	XFree(wins);
 }
 
 void

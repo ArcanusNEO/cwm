@@ -693,6 +693,7 @@ stacking(void)
 	send(root, desktop, 2, None, None);
 	send(root, desktop, 1, None, None);
 	settle();
+	CHECK(item(root, clients, 0) == a && item(root, stack, 1) == a);
 	CHECK(attrs(b).map_state == IsViewable);
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, b);
@@ -733,6 +734,7 @@ visibility(void)
 	XUngrabServer(dpy);
 	settle();
 	for (i = 0; i < 2; i++) {
+		CHECK(item(root, clients, i) == wins[i]);
 		CHECK(attrs(wins[i]).map_state == IsViewable);
 		CHECK(item(wins[i], state, 69) == XA_PRIMARY + i);
 		CHECK(item(wins[i], state, 70) == None);
@@ -750,6 +752,35 @@ visibility(void)
 	settle();
 	CHECK(item(root, clients, 0) == wins[1]);
 }
+
+static void
+restart_hidden_stack(void)
+{
+	Window a = window(30, 1), b = window(30, 1);
+
+	/* Restart must keep the order of windows in a hidden group. */
+	XMapWindow(dpy, a);
+	settle();
+	key(XK_F6, 0);
+	XMapWindow(dpy, b);
+	settle();
+	key(XK_F6, 0);
+	CHECK(item(root, stack, 1) == b);
+	send(root, desktop, 2, None, None);
+	settle();
+	CHECK(attrs(a).map_state == IsUnmapped);
+	CHECK(attrs(b).map_state == IsUnmapped);
+	restart_binding();
+	send(root, desktop, 1, None, None);
+	settle();
+	CHECK(attrs(a).map_state == IsViewable);
+	CHECK(attrs(b).map_state == IsViewable);
+	CHECK(item(root, stack, 1) == b && focused(b));
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
+	settle();
+}
+
 
 int
 main(void)
@@ -778,6 +809,7 @@ main(void)
 	no_input();
 	screens();
 	stacking();
+	restart_hidden_stack();
 	restart_focus();
 	maximize_after_move();
 	oversized_placement();

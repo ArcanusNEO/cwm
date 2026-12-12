@@ -118,9 +118,9 @@ client_init(Window win, struct screen_ctx *sc)
 	client_config(cc);
 
 	TAILQ_INSERT_TAIL(&sc->clientq, cc, entry);
+	TAILQ_INSERT_TAIL(&sc->mapq, cc, map_entry);
+	sc->clients_dirty = 1;
 
-	xu_ewmh_net_client_list(sc);
-	xu_ewmh_net_client_list_stacking(sc);
 	had_hidden = xu_ewmh_restore_net_wm_state(cc);
 
 	xu_get_wm_state(cc->win, &state);
@@ -227,11 +227,10 @@ client_remove(struct client_ctx *cc)
 	struct winname		*wn;
 
 	TAILQ_REMOVE(&sc->clientq, cc, entry);
+	TAILQ_REMOVE(&sc->mapq, cc, map_entry);
+	sc->clients_dirty = 1;
 	if (sc->pointer_client == cc->win)
 		sc->pointer_client = None;
-
-	xu_ewmh_net_client_list(sc);
-	xu_ewmh_net_client_list_stacking(sc);
 
 	if (cc->flags & CLIENT_ACTIVE)
 		xu_ewmh_net_active_window(sc, None);
@@ -625,12 +624,14 @@ client_move(struct client_ctx *cc)
 void
 client_lower(struct client_ctx *cc)
 {
+	cc->sc->stacking_dirty = 1;
 	XLowerWindow(X_Dpy, cc->win);
 }
 
 void
 client_raise(struct client_ctx *cc)
 {
+	cc->sc->stacking_dirty = 1;
 	XRaiseWindow(X_Dpy, cc->win);
 }
 

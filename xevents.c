@@ -174,6 +174,9 @@ xev_handle_configurerequest(XEvent *ee)
 		wc.height = cc->geom.h;
 		wc.border_width = cc->bwidth;
 
+		if (e->value_mask & CWStackMode)
+			sc->stacking_dirty = 1;
+
 		XConfigureWindow(X_Dpy, cc->win, e->value_mask, &wc);
 		client_config(cc);
 	} else {
@@ -514,13 +517,25 @@ xev_handle_expose(XEvent *ee)
 void
 xev_process(void)
 {
-	XEvent		 e;
+	struct screen_ctx	*sc;
+	XEvent			 e;
 
-	while (XPending(X_Dpy)) {
-		XNextEvent(X_Dpy, &e);
-		if ((e.type - Conf.xrandr_event_base) == RRScreenChangeNotify)
-			xev_handle_randr(&e);
-		else if ((e.type < LASTEvent) && (xev_handlers[e.type] != NULL))
-			(*xev_handlers[e.type])(&e);
-	}
+	do {
+		while (XPending(X_Dpy)) {
+			XNextEvent(X_Dpy, &e);
+			if ((e.type - Conf.xrandr_event_base) == RRScreenChangeNotify)
+				xev_handle_randr(&e);
+			else if (e.type < LASTEvent && xev_handlers[e.type] != NULL)
+				(*xev_handlers[e.type])(&e);
+		}
+
+		/* Coalesce restacks. Querying the tree may queue more events. */
+		TAILQ_FOREACH(sc, &Screenq, entry) {
+			if (sc->clients_dirty)
+				xu_ewmh_net_client_list(sc);
+			if (sc->clients_dirty || sc->stacking_dirty)
+				xu_ewmh_net_client_list_stacking(sc);
+			sc->clients_dirty = sc->stacking_dirty = 0;
+		}
+	} while (XPending(X_Dpy));
 }
