@@ -26,6 +26,8 @@ MANPREFIX?=	${PREFIX}/share/man
 
 all: ${PROG}
 
+${OBJS}: calmwm.h queue.h
+
 .PHONY: check
 check: ${PROG}
 	${CC} ${CFLAGS} ${CPPFLAGS} tests/x11.c ${LDFLAGS} -o tests/x11
