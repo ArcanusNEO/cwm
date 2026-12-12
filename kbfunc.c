@@ -415,11 +415,6 @@ kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 	struct client_ctx	*newcc, *oldcc, *prevcc;
 	int			 again = 1, flags = cargs->flag;
 
-	/* For X apps that ignore/steal events. */
-	if (cargs->xev == CWM_XEV_KEY)
-		XGrabKeyboard(X_Dpy, sc->rootwin, True,
-		    GrabModeAsync, GrabModeAsync, CurrentTime);
-
 	if (TAILQ_EMPTY(&sc->clientq))
 		return;
 
@@ -429,6 +424,8 @@ kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 		oldcc = (flags & CWM_CYCLE_REVERSE) ?
 		    TAILQ_LAST(&sc->clientq, client_q) :
 		    TAILQ_FIRST(&sc->clientq);
+	if ((flags & CWM_CYCLE_INCLASS) && oldcc->res_class == NULL)
+		return;
 
 	newcc = oldcc;
 	while (again) {
@@ -442,7 +439,8 @@ kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 		    ((flags & CWM_CYCLE_INGROUP) &&
 		    (newcc->gc != oldcc->gc)) ||
 		    ((flags & CWM_CYCLE_INCLASS) &&
-		    strcmp(newcc->res_class, oldcc->res_class) != 0))
+		    (newcc->res_class == NULL ||
+		    strcmp(newcc->res_class, oldcc->res_class) != 0)))
 			again = 1;
 
 		/* Is oldcc the only non-hidden window? */
@@ -452,6 +450,11 @@ kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 			break;
 		}
 	}
+
+	/* For X apps that ignore/steal events. */
+	if (cargs->xev == CWM_XEV_KEY)
+		XGrabKeyboard(X_Dpy, sc->rootwin, True,
+		    GrabModeAsync, GrabModeAsync, CurrentTime);
 
 	/* Reset when cycling mod is released. XXX I hate this hack */
 	sc->cycling = 1;
