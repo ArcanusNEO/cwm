@@ -145,6 +145,7 @@ kbfunc_client_move_kb(void *ctx, struct cargs *cargs)
 
 	client_move(cc);
 	client_ptr_inbound(cc, 1);
+	sc->focus_serial = XNextRequest(X_Dpy);
 	XSync(X_Dpy, False);
 }
 
@@ -234,6 +235,7 @@ kbfunc_client_resize_kb(void *ctx, struct cargs *cargs)
 
 	client_resize(cc, 1);
 	client_ptr_inbound(cc, 1);
+	cc->sc->focus_serial = XNextRequest(X_Dpy);
 	XSync(X_Dpy, False);
 }
 

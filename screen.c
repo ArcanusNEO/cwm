@@ -52,12 +52,15 @@ screen_init(int which)
 	sc->colormap = DefaultColormap(X_Dpy, sc->which);
 	sc->visual = DefaultVisual(X_Dpy, sc->which);
 	sc->cycling = 0;
+	sc->focus_serial = 0;
 	sc->hideall = 0;
 
 	conf_screen(sc);
 
 	xu_ewmh_net_supported(sc);
 	xu_ewmh_net_supported_wm_check(sc);
+	/* The previous WM's active window may have no replacement on scan. */
+	xu_ewmh_net_active_window(sc, None);
 
 	conf_group(sc);
 	sc->group_last = sc->group_active;
@@ -94,6 +97,7 @@ screen_scan(struct screen_ctx *sc)
 
 	XQueryPointer(X_Dpy, sc->rootwin, &rwin, &cwin,
 	    &rx, &ry, &wx, &wy, &mask);
+	sc->pointer_client = cwin;
 
 	if (XQueryTree(X_Dpy, sc->rootwin, &w0, &w1, &wins, &nwins)) {
 		for (i = 0; i < nwins; i++) {

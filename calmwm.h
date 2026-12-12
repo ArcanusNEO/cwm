@@ -234,6 +234,8 @@ struct screen_ctx {
 	int			 which;
 	Window			 rootwin;
 	int			 cycling;
+	Window			 pointer_client; /* may differ from the active client */
+	unsigned long		 focus_serial; /* first request after selection */
 	int			 hideall;
 	int			 snapdist;
 	struct geom		 view; /* viewable area */
@@ -453,7 +455,7 @@ void			 client_ptr_warp(struct client_ctx *);
 void			 client_raise(struct client_ctx *);
 void			 client_remove(struct client_ctx *);
 void			 client_resize(struct client_ctx *, int);
-void			 client_set_active(struct client_ctx *, Time);
+int			 client_set_active(struct client_ctx *, Time);
 void			 client_set_name(struct client_ctx *);
 void			 client_show(struct client_ctx *);
 int			 client_snapcalc(int, int, int, int, int);
