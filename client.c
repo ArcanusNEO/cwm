@@ -33,6 +33,7 @@
 
 static void			 client_apply_geom(struct client_ctx *);
 static void			 client_class_hint(struct client_ctx *);
+static int			 client_geom_overlap(struct geom *, struct geom *);
 static int			 client_has_above(struct screen_ctx *);
 static struct client_ctx	*client_highest_normal(struct screen_ctx *);
 static struct client_ctx	*client_lowest_above(struct screen_ctx *);
@@ -730,6 +731,174 @@ client_raise(struct client_ctx *cc)
 	}
 
 	XRaiseWindow(X_Dpy, cc->win);
+}
+
+static int
+client_geom_overlap(struct geom *a, struct geom *b)
+{
+	return(a->x < b->x + b->w && b->x < a->x + a->w &&
+	    a->y < b->y + b->h && b->y < a->y + a->h);
+}
+
+static int
+client_stack_geom(Window win, struct client_ctx *cc, struct geom *g)
+{
+	XWindowAttributes	 wa;
+
+	if (cc != NULL) {
+		if (cc->flags & CLIENT_HIDDEN)
+			return 0;
+		*g = cc->geom;
+		g->w += 2 * cc->bwidth;
+		g->h += 2 * cc->bwidth;
+	} else {
+		/* Only conditional requests need to check unmanaged windows. */
+		if (!XGetWindowAttributes(X_Dpy, win, &wa) ||
+		    wa.map_state != IsViewable || wa.class == InputOnly)
+			return 0;
+		g->x = wa.x;
+		g->y = wa.y;
+		g->w = wa.width + 2 * wa.border_width;
+		g->h = wa.height + 2 * wa.border_width;
+	}
+	return 1;
+}
+
+void
+client_clamp_stacking(struct client_ctx *cc, unsigned long *mask,
+    XWindowChanges *wc)
+{
+	Window			*wins, w0, w1;
+	struct client_ctx	*ci, *sc_ci = NULL, *low = NULL, *high = NULL;
+	struct geom		 g, cg;
+	unsigned int		 nwins, i;
+	int			 above = (cc->flags & CLIENT_ABOVE) != 0;
+	int			 sib = (*mask & CWSibling) != 0;
+	int			 mode, cond;
+	int			 seen = 0, k = 0, p;
+	int			 sk = -1, sabove = 0;
+	int			 lowk = -1, highk = -1;
+	int			 occluded = 0, occludes = 0;
+
+	if (!(*mask & CWStackMode))
+		return;
+	mode = wc->stack_mode;
+	cond = (mode == TopIf || mode == BottomIf || mode == Opposite);
+
+	/* Nothing to clamp if the layer cannot change. */
+	if (!above && (mode == BottomIf || (mode == Below && !sib) ||
+	    !client_has_above(cc->sc)))
+		return;
+	if (above && (mode == TopIf || (mode == Above && !sib)))
+		return;
+	if (cond && (cc->flags & CLIENT_HIDDEN))
+		return;
+
+	g.x = wc->x;
+	g.y = wc->y;
+	g.w = wc->width + 2 * wc->border_width;
+	g.h = wc->height + 2 * wc->border_width;
+
+	if (!XQueryTree(X_Dpy, cc->sc->rootwin, &w0, &w1, &wins, &nwins))
+		return;
+	for (i = 0; i < nwins; i++) {
+		if (wins[i] == cc->win) {
+			seen = 1;
+			continue;
+		}
+		ci = client_find(wins[i]);
+		if (sib && wins[i] == wc->sibling) {
+			sk = k;
+			sabove = seen;
+			sc_ci = ci;
+		}
+		if (ci != NULL && !(ci->flags & CLIENT_HIDDEN)) {
+			if ((ci->flags & CLIENT_ABOVE) && low == NULL) {
+				low = ci;
+				lowk = k;
+			}
+			if (!(ci->flags & CLIENT_ABOVE)) {
+				high = ci;
+				highk = k;
+			}
+		}
+		k++;
+
+		if (!cond || sib)
+			continue;
+		if (seen) {
+			if (occluded || mode == BottomIf)
+				continue;
+		} else if (occludes || mode == TopIf || !above)
+			continue; /* Normal windows can pass BottomIf to X. */
+
+		if (!client_stack_geom(wins[i], ci, &cg))
+			continue;
+
+		if (client_geom_overlap(&g, &cg)) {
+			if (seen)
+				occluded = 1;
+			else
+				occludes = 1;
+		}
+	}
+	XFree(wins);
+
+	if (sib && sk == -1)
+		return;
+
+	if (cond) {
+		if ((!above && low == NULL) || (above && high == NULL))
+			return;
+		if (sib) {
+			if (!client_stack_geom(wc->sibling, sc_ci, &cg))
+				return;
+			if (client_geom_overlap(&g, &cg)) {
+				occluded = sabove;
+				occludes = !sabove;
+			}
+		}
+
+		switch (mode) {
+		case TopIf:
+			mode = occluded ? Above : -1;
+			break;
+		case BottomIf:
+			mode = occludes ? Below : -1;
+			break;
+		case Opposite:
+			if (occluded)
+				mode = Above;
+			else if (!above) {
+				wc->stack_mode = BottomIf;
+				return;
+			} else
+				mode = occludes ? Below : -1;
+			break;
+		}
+		if (mode == -1) {
+			*mask &= ~(CWSibling | CWStackMode);
+			return;
+		}
+		*mask &= ~CWSibling;
+		wc->stack_mode = mode;
+		sib = 0;
+	}
+
+	if (sib)
+		p = (mode == Above) ? sk + 1 : sk;
+	else
+		p = (mode == Above) ? k : 0;
+
+	if (!above && low != NULL && lowk < p) {
+		wc->sibling = low->win;
+		wc->stack_mode = Below;
+		*mask |= CWSibling;
+	} else if (above && high != NULL && highk >= p) {
+		wc->sibling = high->win;
+		wc->stack_mode = Above;
+		*mask |= CWSibling;
+	}
 }
 
 void

@@ -442,6 +442,8 @@ void			 usage(void);
 
 void			 client_apply_sizehints(struct client_ctx *);
 int			 client_can_focus(struct client_ctx *);
+void			 client_clamp_stacking(struct client_ctx *,
+			     unsigned long *, XWindowChanges *);
 void			 client_close(struct client_ctx *);
 void			 client_config(struct client_ctx *);
 int			 client_consume_unmap(struct client_ctx *, unsigned long);

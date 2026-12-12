@@ -601,8 +601,11 @@ screens(void)
 static void
 stacking(void)
 {
-	Window a = window(30, 1), b = window(350, 1);
+	Window a = window(30, 1), b = window(350, 1), c, popup[5];
+	XSetWindowAttributes wa = { .override_redirect = True };
+	XWindowChanges wc = { .stack_mode = TopIf };
 	unsigned long one = 1;
+	int i;
 
 	XChangeProperty(dpy, a, group, XA_CARDINAL, 32, PropModeReplace,
 	    (unsigned char *)&one, 1);
@@ -627,6 +630,25 @@ stacking(void)
 	send(b, state, 0, modal, None);
 	settle();
 	CHECK(item(b, state, 0) == None);
+
+	/* Only the oldest popup covers a. TopIf must stop below c. */
+	c = window(600, 1);
+	XMapWindow(dpy, c);
+	send(c, state, 1, above, None);
+	settle();
+	CHECK(item(root, stack, 0) == a);
+	for (i = 0; i < 5; i++) {
+		popup[i] = window(i == 0 ? 30 : 600, 0);
+		XChangeWindowAttributes(dpy, popup[i], CWOverrideRedirect, &wa);
+		XMapWindow(dpy, popup[i]);
+	}
+	XConfigureWindow(dpy, a, CWStackMode, &wc);
+	settle();
+	CHECK(item(root, stack, 1) == a && item(root, stack, 2) == c);
+	CHECK(item(root, clients, 0) == a && item(root, clients, 2) == c);
+	for (i = 0; i < 5; i++)
+		XDestroyWindow(dpy, popup[i]);
+	XDestroyWindow(dpy, c);
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, b);
 	settle();
