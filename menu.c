@@ -194,21 +194,26 @@ menu_complete_path(struct menu_ctx *mc)
 	struct screen_ctx	*sc = mc->sc;
 	struct menu		*mi, *mr;
 	struct menu_q		 menuq;
-	int			 mflags = (CWM_MENU_DUMMY);
+	int			 len, mflags = (CWM_MENU_DUMMY);
 
 	mr = xcalloc(1, sizeof(*mr));
+	mr->dummy = 1;
 
 	TAILQ_INIT(&menuq);
 
 	if ((mi = menu_filter(sc, &menuq, mc->searchstr, NULL, mflags,
 	    search_match_path, search_print_text)) != NULL) {
 		mr->abort = mi->abort;
-		mr->dummy = mi->dummy;
-		if (mi->text[0] != '\0')
-			snprintf(mr->text, sizeof(mr->text), "%s \"%s\"",
+		if (mi->text[0] != '\0') {
+			len = snprintf(mr->text, sizeof(mr->text), "%s \"%s\"",
 			    mc->searchstr, mi->text);
-		else if (!mr->abort)
+			/* Never execute a truncated command or quoted path. */
+			if (len < 0 || (size_t)len >= sizeof(mr->text))
+				mr->text[0] = '\0';
+		} else if (!mr->abort)
 			strlcpy(mr->text, mc->searchstr, sizeof(mr->text));
+		/* The path menu has no static entries. */
+		free(mi);
 	}
 	
 	menuq_clear(&menuq);
