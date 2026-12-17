@@ -752,6 +752,56 @@ pointer_outside(void)
 }
 
 static void
+map_focus(void)
+{
+	Window old = window(400, 1), fresh = window(60, 1), max = window(400, 1);
+	Atom horz = atom("_NET_WM_STATE_MAXIMIZED_HORZ");
+	Atom vert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
+
+	XMapWindow(dpy, old);
+	settle();
+	XWarpPointer(dpy, None, old, 0, 0, 0, 0, 20, 20);
+	settle();
+	CHECK(focused(old));
+
+	/* A new window that reconfigures right after mapping keeps focus. */
+	XGrabServer(dpy);
+	XMapWindow(dpy, fresh);
+	XMoveResizeWindow(dpy, fresh, 80, 80, 220, 130);
+	XUngrabServer(dpy);
+	settle();
+	CHECK(focused(fresh));
+
+	/* Re-mapping a hidden client with a configure request keeps focus. */
+	send(fresh, atom("WM_CHANGE_STATE"), IconicState, None, None);
+	settle();
+	CHECK(attrs(fresh).map_state == IsUnmapped);
+	XWarpPointer(dpy, None, old, 0, 0, 0, 0, 20, 20);
+	settle();
+	CHECK(focused(old));
+	XGrabServer(dpy);
+	XMapWindow(dpy, fresh);
+	XMoveResizeWindow(dpy, fresh, 90, 90, 240, 140);
+	XUngrabServer(dpy);
+	settle();
+	CHECK(focused(fresh));
+
+	/* Alacritty requests both maximization axes immediately after mapping. */
+	XGrabServer(dpy);
+	XMapWindow(dpy, max);
+	send(max, state, 1, horz, vert);
+	XUngrabServer(dpy);
+	settle();
+	CHECK(attrs(max).width == 800 && attrs(max).height == 600);
+	CHECK(focused(max));
+
+	XDestroyWindow(dpy, max);
+	XDestroyWindow(dpy, fresh);
+	XDestroyWindow(dpy, old);
+	settle();
+}
+
+static void
 focus_and_geometry(void)
 {
 	Window a = window(30, 1), b = window(350, 0), p = window(600, 1);
@@ -1135,6 +1185,7 @@ main(void)
 	interactive_geometry();
 	resize_state();
 	pointer_outside();
+	map_focus();
 	focus_and_geometry();
 	no_input();
 	screens();
