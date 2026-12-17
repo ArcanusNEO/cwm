@@ -72,7 +72,6 @@ client_init(Window win, struct screen_ctx *sc)
 	cc->flags = 0;
 	cc->stackingorder = 0;
 	cc->initial_state = 0;
-	memset(&cc->hint, 0, sizeof(cc->hint));
 	TAILQ_INIT(&cc->nameq);
 	SIMPLEQ_INIT(&cc->unmapq);
 
@@ -97,8 +96,6 @@ client_init(Window win, struct screen_ctx *sc)
 	if (cc->flags & CLIENT_IGNORE)
 		cc->bwidth = 0;
 	cc->sbwidth = cc->bwidth;
-	cc->dim.w = (cc->geom.w - cc->hint.basew) / cc->hint.incw;
-	cc->dim.h = (cc->geom.h - cc->hint.baseh) / cc->hint.inch;
 	cc->ptr.x = cc->geom.w / 2;
 	cc->ptr.y = cc->geom.h / 2;
 
@@ -899,6 +896,8 @@ client_get_sizehints(struct client_ctx *cc)
 	if (!XGetWMNormalHints(X_Dpy, cc->win, &size, &tmp))
 		size.flags = 0;
 
+	/* A property update replaces all hints, including omitted fields. */
+	memset(&cc->hint, 0, sizeof(cc->hint));
 	cc->hint.flags = size.flags;
 
 	if (size.flags & PBaseSize) {
@@ -936,6 +935,8 @@ client_get_sizehints(struct client_ctx *cc)
 			cc->hint.maxa = (float)size.max_aspect.x /
 			    size.max_aspect.y;
 	}
+	cc->dim.w = (cc->geom.w - cc->hint.basew) / cc->hint.incw;
+	cc->dim.h = (cc->geom.h - cc->hint.baseh) / cc->hint.inch;
 }
 
 void

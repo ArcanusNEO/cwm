@@ -229,6 +229,11 @@ kbfunc_client_resize_kb(void *ctx, struct cargs *cargs)
 		inset = 2 * (cc->sbwidth - cc->bwidth);
 	w = cc->geom.w + (long long)mx * cc->hint.incw - inset;
 	h = cc->geom.h + (long long)my * cc->hint.inch - inset;
+	/* Keyboard steps already include the increment; do not round again. */
+	if (cc->hint.maxw > 0)
+		w = MIN(w, cc->hint.maxw);
+	if (cc->hint.maxh > 0)
+		h = MIN(h, cc->hint.maxh);
 	cc->geom.w = kbfunc_resize_dim(MAX(w, cc->hint.minw));
 	cc->geom.h = kbfunc_resize_dim(MAX(h, cc->hint.minh));
 	if (cc->geom.x + cc->geom.w + cc->bwidth - 1 < 0)
