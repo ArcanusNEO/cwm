@@ -25,6 +25,7 @@ export DISPLAY=:$number
 cat >"$dir/cwmrc" <<EOF
 borderwidth 3
 bind-key F1 window-htile
+bind-key F2 window-snap-center
 bind-key F3 window-vtile
 bind-key F4 window-cycle
 bind-key S-F4 window-rcycle

@@ -409,6 +409,12 @@ interactive_geometry(void)
 	settle();
 	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 30, 20);
 
+	key(XK_f, cm | ShiftMask);
+	key(XK_F2, 0);
+	CHECK(attrs(a).x == 100 && attrs(a).y == 40);
+	CHECK(pointer_at(a, 30, 20));
+	key(XK_f, cm | ShiftMask);
+
 	XSetWMNormalHints(dpy, a, &hints);
 	key(XK_l, cm);
 	key(XK_j, cm);
