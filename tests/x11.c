@@ -286,6 +286,36 @@ group_bindings(void)
 }
 
 static void
+interactive_geometry(void)
+{
+	Window a = window(100, 1);
+	unsigned int cm = ControlMask | Mod1Mask;
+	XSizeHints hints = {
+		.flags = PMinSize | PMaxSize | PResizeInc,
+		.min_width = 130, .min_height = 90,
+		.max_width = 160, .max_height = 105,
+		.width_inc = 10, .height_inc = 5
+	};
+
+	XMapWindow(dpy, a);
+	settle();
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 30, 20);
+
+	XSetWMNormalHints(dpy, a, &hints);
+	key(XK_l, cm);
+	key(XK_j, cm);
+	CHECK(attrs(a).width == 160 && attrs(a).height == 105);
+	key(XK_l, cm | ShiftMask);
+	key(XK_j, cm | ShiftMask);
+	CHECK(attrs(a).width == 160 && attrs(a).height == 105);
+	key(XK_h, cm | ShiftMask);
+	key(XK_k, cm | ShiftMask);
+	CHECK(attrs(a).width == 130 && attrs(a).height == 90);
+	XDestroyWindow(dpy, a);
+	settle();
+}
+
+static void
 focus_and_geometry(void)
 {
 	Window a = window(30, 1), b = window(350, 0);
@@ -391,6 +421,7 @@ main(void)
 	cycle_and_reactivate();
 	window_menus();
 	group_bindings();
+	interactive_geometry();
 	focus_and_geometry();
 	screens();
 	restart_binding();
