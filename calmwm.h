@@ -243,6 +243,7 @@ struct screen_ctx {
 	int			 cycling;
 	Window			 pointer_client; /* may differ from the active client */
 	unsigned long		 focus_serial; /* first request after selection or warp */
+	int			 focus_pending; /* active client was hidden or removed */
 	int			 hideall;
 	int			 snapdist;
 	struct geom		 view; /* viewable area */

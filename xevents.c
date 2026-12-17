@@ -512,6 +512,26 @@ xev_handle_expose(XEvent *ee)
 		client_draw_border(cc);
 }
 
+/* A covered client can disappear without generating an EnterNotify. */
+static void
+xev_restore_focus(struct screen_ctx *sc)
+{
+	struct client_ctx	*cc;
+	Window			 root, win;
+	unsigned int		 mask;
+	int			 rx, ry, x, y;
+
+	sc->focus_pending = 0;
+	if (client_current(NULL) != NULL ||
+	    !XQueryPointer(X_Dpy, sc->rootwin, &root, &win,
+	    &rx, &ry, &x, &y, &mask))
+		return;
+
+	sc->pointer_client = win;
+	if ((cc = client_find(win)) != NULL && !(cc->flags & CLIENT_IGNORE))
+		client_set_active(cc, CurrentTime);
+}
+
 void
 xev_process(void)
 {
@@ -534,6 +554,8 @@ xev_process(void)
 			if (sc->clients_dirty || sc->stacking_dirty)
 				xu_ewmh_net_client_list_stacking(sc);
 			sc->clients_dirty = sc->stacking_dirty = 0;
+			if (sc->focus_pending)
+				xev_restore_focus(sc);
 		}
 	} while (XPending(X_Dpy));
 }
