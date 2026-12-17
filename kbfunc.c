@@ -139,21 +139,47 @@ kbfunc_client_move_kb(void *ctx, struct cargs *cargs)
 	client_ptr_restore(cc, follow);
 }
 
+/* Rate-limit motion, but always finish a drag at the release coordinates. */
+static int
+kbfunc_drag_point(Time *last, int *x, int *y)
+{
+	XEvent	 ev;
+
+	for (;;) {
+		XMaskEvent(X_Dpy, MOUSEMASK, &ev);
+		switch (ev.type) {
+		case MotionNotify:
+			if (*last && ev.xmotion.time - *last <= 1000 / 120)
+				continue;
+			*last = ev.xmotion.time;
+			*x = ev.xmotion.x_root;
+			*y = ev.xmotion.y_root;
+			return MotionNotify;
+		case ButtonRelease:
+			/* A click without motion must not resize or snap. */
+			if (!*last)
+				return 0;
+			*x = ev.xbutton.x_root;
+			*y = ev.xbutton.y_root;
+			return ButtonRelease;
+		}
+	}
+}
+
 static void
 kbfunc_client_move_mb(void *ctx, struct cargs *cargs)
 {
 	struct screen_ctx	*sc = ((struct client_ctx *)ctx)->sc;
 	struct client_ctx	*cc = client_current(sc);
-	XEvent			 ev;
 	Time			 ltime = 0;
 	struct geom		 area;
-	int			 move = 1, x, y;
+	int			 type, x, y, dx, dy;
 
 	/* The passive grab may belong to a window covering the selection. */
 	if (!cc || (cc->flags & CLIENT_FREEZE) || !client_ptr_capture(cc))
 		return;
 
-	xu_ptr_get(cc->win, &x, &y);
+	xu_ptr_get(cc->win, &dx, &dy);
 
 	if (XGrabPointer(X_Dpy, sc->rootwin, False, MOUSEMASK,
 	    GrabModeAsync, GrabModeAsync, None, Conf.cursor[CF_MOVE],
@@ -163,38 +189,25 @@ kbfunc_client_move_mb(void *ctx, struct cargs *cargs)
 	client_raise(cc);
 	screen_prop_win_create(sc, cc->win);
 	screen_prop_win_draw(sc, "%+5d%+5d", cc->geom.x, cc->geom.y);
-	while (move) {
-		XMaskEvent(X_Dpy, MOUSEMASK, &ev);
-		switch (ev.type) {
-		case MotionNotify:
-			/* not more than 60 times / second */
-			if ((ev.xmotion.time - ltime) <= (1000 / 60))
-				continue;
-			ltime = ev.xmotion.time;
-
-			cc->geom.x = ev.xmotion.x_root - x - cc->bwidth;
-			cc->geom.y = ev.xmotion.y_root - y - cc->bwidth;
-
-			area = screen_area(sc,
-			    cc->geom.x + cc->geom.w / 2,
-			    cc->geom.y + cc->geom.h / 2, 1);
-			cc->geom.x += client_snapcalc(cc->geom.x,
-			    cc->geom.x + cc->geom.w + (cc->bwidth * 2),
-			    area.x, area.x + area.w, sc->snapdist);
-			cc->geom.y += client_snapcalc(cc->geom.y,
-			    cc->geom.y + cc->geom.h + (cc->bwidth * 2),
-			    area.y, area.y + area.h, sc->snapdist);
-			client_move(cc);
-			screen_prop_win_draw(sc,
-			    "%+5d%+5d", cc->geom.x, cc->geom.y);
+	do {
+		if (!(type = kbfunc_drag_point(&ltime, &x, &y)))
 			break;
-		case ButtonRelease:
-			move = 0;
-			break;
-		}
-	}
-	if (ltime)
+		x -= dx + cc->bwidth;
+		y -= dy + cc->bwidth;
+		area = screen_area(sc, x + cc->geom.w / 2,
+		    y + cc->geom.h / 2, 1);
+		x += client_snapcalc(x, x + cc->geom.w + 2 * cc->bwidth,
+		    area.x, area.x + area.w, sc->snapdist);
+		y += client_snapcalc(y, y + cc->geom.h + 2 * cc->bwidth,
+		    area.y, area.y + area.h, sc->snapdist);
+		if (x == cc->geom.x && y == cc->geom.y)
+			continue;
+		cc->geom.x = x;
+		cc->geom.y = y;
 		client_move(cc);
+		if (type == MotionNotify)
+			screen_prop_win_draw(sc, "%+5d%+5d", x, y);
+	} while (type == MotionNotify);
 	screen_prop_win_destroy(sc);
 	XUngrabPointer(X_Dpy, CurrentTime);
 	client_ptr_restore(cc, 1);
@@ -251,9 +264,8 @@ kbfunc_client_resize_mb(void *ctx, struct cargs *cargs)
 {
 	struct screen_ctx	*sc = ((struct client_ctx *)ctx)->sc;
 	struct client_ctx	*cc = client_current(sc);
-	XEvent			 ev;
 	Time			 ltime = 0;
-	int			 resize = 1;
+	int			 type, x, y, w, h;
 	int			 shrink = 0;
 
 	if (!cc || (cc->flags & CLIENT_FREEZE) || !client_ptr_capture(cc))
@@ -276,33 +288,23 @@ kbfunc_client_resize_mb(void *ctx, struct cargs *cargs)
 
 	screen_prop_win_create(sc, cc->win);
 	screen_prop_win_draw(sc, "%4d x %-4d", cc->dim.w, cc->dim.h);
-	while (resize) {
-		XMaskEvent(X_Dpy, MOUSEMASK, &ev);
-		switch (ev.type) {
-		case MotionNotify:
-			/* not more than 60 times / second */
-			if ((ev.xmotion.time - ltime) <= (1000 / 60))
-				continue;
-			ltime = ev.xmotion.time;
-
-			cc->geom.w = kbfunc_resize_dim(
-			    ev.xmotion.x_root - cc->geom.x - cc->sbwidth);
-			cc->geom.h = kbfunc_resize_dim(
-			    ev.xmotion.y_root - cc->geom.y - cc->sbwidth);
-			client_apply_sizehints(cc);
-			cc->geom.w = kbfunc_resize_dim(cc->geom.w);
-			cc->geom.h = kbfunc_resize_dim(cc->geom.h);
-			client_resize(cc, 1);
-			screen_prop_win_draw(sc,
-			    "%4d x %-4d", cc->dim.w, cc->dim.h);
+	do {
+		if (!(type = kbfunc_drag_point(&ltime, &x, &y)))
 			break;
-		case ButtonRelease:
-			resize = 0;
-			break;
-		}
-	}
-	if (ltime)
+		w = cc->geom.w;
+		h = cc->geom.h;
+		cc->geom.w = kbfunc_resize_dim(x - cc->geom.x - cc->sbwidth);
+		cc->geom.h = kbfunc_resize_dim(y - cc->geom.y - cc->sbwidth);
+		client_apply_sizehints(cc);
+		cc->geom.w = kbfunc_resize_dim(cc->geom.w);
+		cc->geom.h = kbfunc_resize_dim(cc->geom.h);
+		if (w == cc->geom.w && h == cc->geom.h)
+			continue;
 		client_resize(cc, 1);
+		if (type == MotionNotify)
+			screen_prop_win_draw(sc, "%4d x %-4d", cc->dim.w,
+			    cc->dim.h);
+	} while (type == MotionNotify);
 	screen_prop_win_destroy(sc);
 	XUngrabPointer(X_Dpy, CurrentTime);
 	client_ptr_restore(cc, 1);
