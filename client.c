@@ -605,7 +605,8 @@ client_resize(struct client_ctx *cc, int reset)
 {
 	if (cc->flags & CLIENT_IGNORE)
 		return;
-	if (reset) {
+	/* Ordinary resizes need no round trip to update _NET_WM_STATE. */
+	if (reset && (cc->flags & (CLIENT_FULLSCREEN | CLIENT_MAXFLAGS))) {
 		cc->bwidth = cc->sbwidth;
 		if (cc->flags & CLIENT_FULLSCREEN)
 			cc->flags &= ~(CLIENT_FULLSCREEN | CLIENT_FREEZE);

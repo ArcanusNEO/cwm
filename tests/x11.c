@@ -616,6 +616,36 @@ interactive_geometry(void)
 }
 
 static void
+resize_state(void)
+{
+	Window a = window(30, 1);
+	unsigned int cm = ControlMask | Mod1Mask;
+	XEvent e;
+
+	XMapWindow(dpy, a);
+	send(a, state, 1, above, None);
+	settle();
+	CHECK(item(a, state, 0) == above);
+	XSelectInput(dpy, a, PropertyChangeMask);
+	key(XK_l, cm);
+	/* Ordinary resizes must not rewrite an unrelated state property. */
+	while (XCheckTypedWindowEvent(dpy, a, PropertyNotify, &e))
+		CHECK(e.xproperty.atom != state);
+
+	key(XK_m, cm);
+	CHECK(attrs(a).border_width == 0);
+	key(XK_h, cm);
+	CHECK(attrs(a).width == 793 && attrs(a).border_width == 3);
+	CHECK(item(a, state, 0) == above && item(a, state, 1) == None);
+	key(XK_equal, cm);
+	CHECK(item(a, state, 0) == atom("_NET_WM_STATE_MAXIMIZED_VERT"));
+	key(XK_k, cm);
+	CHECK(item(a, state, 0) == above && item(a, state, 1) == None);
+	XDestroyWindow(dpy, a);
+	settle();
+}
+
+static void
 focus_and_geometry(void)
 {
 	Window a = window(30, 1), b = window(350, 0), p = window(600, 1);
@@ -996,6 +1026,7 @@ main(void)
 	move_to_active_group();
 	group_history();
 	interactive_geometry();
+	resize_state();
 	focus_and_geometry();
 	no_input();
 	screens();
