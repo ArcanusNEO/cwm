@@ -632,6 +632,54 @@ map_focus(void)
 }
 
 static void
+restore_focus(void)
+{
+	Window top = window(150, 1), a = window(150, 1), b = window(150, 1);
+
+	/* Hiding or destroying the covered client generates no crossing. */
+	XMapWindow(dpy, top);
+	send(top, state, 1, above, None);
+	settle();
+	XMapWindow(dpy, a);
+	settle();
+	CHECK(item(root, stack, 1) == top && focused(a));
+	XWarpPointer(dpy, None, top, 0, 0, 0, 0, 20, 30);
+	XIconifyWindow(dpy, a, 0);
+	settle();
+	CHECK(attrs(a).map_state == IsUnmapped);
+	CHECK(focused(top) && pointer_at(top, 20, 30));
+
+	XMapWindow(dpy, a);
+	settle();
+	CHECK(focused(a));
+	XDestroyWindow(dpy, a);
+	settle();
+	CHECK(focused(top) && pointer_at(top, 75, 50));
+
+	/* A new selection in the same batch takes precedence over recovery. */
+	a = window(150, 1);
+	XMapWindow(dpy, a);
+	settle();
+	CHECK(focused(a));
+	XGrabServer(dpy);
+	XDestroyWindow(dpy, a);
+	XMapWindow(dpy, b);
+	XUngrabServer(dpy);
+	settle();
+	CHECK(focused(b) && item(root, stack, 1) == top);
+
+	/* An empty desktop under the pointer has no focus target. */
+	XWarpPointer(dpy, None, root, 0, 0, 0, 0, 10, 10);
+	settle();
+	CHECK(focused(b));
+	XDestroyWindow(dpy, b);
+	settle();
+	CHECK(item(root, active, 0) == None && pointer_at(root, 10, 10));
+	XDestroyWindow(dpy, top);
+	settle();
+}
+
+static void
 focus_and_geometry(void)
 {
 	Window a = window(30, 1), b = window(350, 0), p = window(600, 1);
@@ -924,6 +972,7 @@ main(void)
 	resize_state();
 	pointer_outside();
 	map_focus();
+	restore_focus();
 	focus_and_geometry();
 	no_input();
 	screens();

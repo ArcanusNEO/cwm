@@ -225,6 +225,17 @@ client_prev(struct client_ctx *cc)
 	    newcc : TAILQ_LAST(&sc->clientq, client_q));
 }
 
+static void
+client_drop_focus(struct client_ctx *cc)
+{
+	if (!(cc->flags & CLIENT_ACTIVE))
+		return;
+
+	cc->flags &= ~CLIENT_ACTIVE;
+	cc->sc->focus_pending = 1;
+	xu_ewmh_net_active_window(cc->sc, None);
+}
+
 void
 client_remove(struct client_ctx *cc)
 {
@@ -237,9 +248,7 @@ client_remove(struct client_ctx *cc)
 	sc->clients_dirty = 1;
 	if (sc->pointer_client == cc->win)
 		sc->pointer_client = None;
-
-	if (cc->flags & CLIENT_ACTIVE)
-		xu_ewmh_net_active_window(sc, None);
+	client_drop_focus(cc);
 
 	while ((req = SIMPLEQ_FIRST(&cc->unmapq)) != NULL) {
 		SIMPLEQ_REMOVE_HEAD(&cc->unmapq, entry);
@@ -1096,10 +1105,7 @@ client_publish_visibility(struct client_ctx *cc, int visible,
 		cc->flags &= ~CLIENT_HIDDEN;
 	} else {
 		cc->flags |= CLIENT_HIDDEN;
-		if (cc->flags & CLIENT_ACTIVE) {
-			cc->flags &= ~CLIENT_ACTIVE;
-			xu_ewmh_net_active_window(cc->sc, None);
-		}
+		client_drop_focus(cc);
 	}
 
 	if (cookie != NULL)
