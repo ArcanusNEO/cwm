@@ -95,7 +95,7 @@ xev_handle_maprequest(XEvent *ee)
 		client_show(cc);
 
 	if (cc != NULL && !(cc->flags & (CLIENT_IGNORE | CLIENT_HIDDEN)))
-		client_ptr_warp(cc);
+		client_focus(cc);
 }
 
 static void
