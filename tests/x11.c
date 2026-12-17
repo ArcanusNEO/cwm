@@ -120,6 +120,36 @@ window(int x, int class)
 	return w;
 }
 
+/* The last motion and release are within one frame of the first motion. */
+static void
+drag(Window w, int button, int x, int y)
+{
+	XEvent e = {0};
+
+	e.xbutton.type = ButtonPress;
+	e.xbutton.root = root;
+	e.xbutton.window = w;
+	e.xbutton.state = Mod1Mask;
+	e.xbutton.button = button;
+	XSendEvent(dpy, root, False, SubstructureRedirectMask, &e);
+	e.xmotion.type = MotionNotify;
+	e.xmotion.time = 100;
+	e.xmotion.x_root = x - 30;
+	e.xmotion.y_root = y - 20;
+	XSendEvent(dpy, root, False, SubstructureRedirectMask, &e);
+	e.xmotion.time = 105;
+	e.xmotion.x_root = x - 5;
+	e.xmotion.y_root = y - 3;
+	XSendEvent(dpy, root, False, SubstructureRedirectMask, &e);
+	e.xbutton.type = ButtonRelease;
+	e.xbutton.button = button;
+	e.xbutton.time = 106;
+	e.xbutton.x_root = x;
+	e.xbutton.y_root = y;
+	XSendEvent(dpy, root, False, SubstructureRedirectMask, &e);
+	settle();
+}
+
 static int
 pointer_at(Window w, int x, int y)
 {
@@ -460,10 +490,13 @@ interactive_geometry(void)
 	XMapWindow(dpy, a);
 	settle();
 	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 30, 20);
+	drag(a, Button1, 330, 260);
+	CHECK(attrs(a).x == 297 && attrs(a).y == 237);
+	CHECK(focused(a) && pointer_at(a, 30, 20));
 
 	key(XK_f, cm | ShiftMask);
 	key(XK_F2, 0);
-	CHECK(attrs(a).x == 100 && attrs(a).y == 40);
+	CHECK(attrs(a).x == 297 && attrs(a).y == 237);
 	CHECK(pointer_at(a, 30, 20));
 	key(XK_f, cm | ShiftMask);
 
@@ -477,6 +510,20 @@ interactive_geometry(void)
 	key(XK_h, cm | ShiftMask);
 	key(XK_k, cm | ShiftMask);
 	CHECK(attrs(a).width == 130 && attrs(a).height == 90);
+
+	/* Replacing the hints drops the old bounds and the implicit base. */
+	hints.flags = PResizeInc;
+	hints.width_inc = hints.height_inc = 8;
+	XSetWMNormalHints(dpy, a, &hints);
+	drag(a, Button2, 300 + 205, 240 + 167);
+	CHECK(attrs(a).width == 200 && attrs(a).height == 160);
+	XDeleteProperty(dpy, a, XA_WM_NORMAL_HINTS);
+	key(XK_l, cm);
+	key(XK_j, cm);
+	CHECK(attrs(a).width == 201 && attrs(a).height == 161);
+	drag(a, Button2, 300 + 263, 240 + 211);
+	CHECK(attrs(a).width == 263 && attrs(a).height == 211);
+	CHECK(focused(a) && pointer_at(a, 53, 42));
 	XDestroyWindow(dpy, a);
 	settle();
 }
@@ -494,6 +541,8 @@ resize_state(void)
 	CHECK(item(a, state, 0) == above);
 	XSelectInput(dpy, a, PropertyChangeMask);
 	key(XK_l, cm);
+	drag(a, Button2, 33 + 180, 43 + 120);
+	CHECK(attrs(a).width == 180 && attrs(a).height == 120);
 	/* Ordinary resizes must not rewrite an unrelated state property. */
 	while (XCheckTypedWindowEvent(dpy, a, PropertyNotify, &e))
 		CHECK(e.xproperty.atom != state);
