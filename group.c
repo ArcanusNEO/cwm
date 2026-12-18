@@ -155,6 +155,7 @@ group_init(struct screen_ctx *sc, int num, const char *name)
 
 	gc = xmalloc(sizeof(*gc));
 	gc->sc = sc;
+	gc->default_name = name;
 	gc->name = xstrdup(name);
 	gc->num = num;
 	TAILQ_INSERT_TAIL(&sc->groupq, gc, entry);

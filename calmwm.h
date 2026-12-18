@@ -211,6 +211,7 @@ TAILQ_HEAD(client_q, client_ctx);
 struct group_ctx {
 	TAILQ_ENTRY(group_ctx)	 entry;
 	struct screen_ctx	*sc;
+	const char		*default_name;
 	char			*name;
 	int			 num;
 };
@@ -624,7 +625,8 @@ void			 xu_ewmh_net_number_of_desktops(struct screen_ctx *);
 void			 xu_ewmh_net_showing_desktop(struct screen_ctx *);
 void			 xu_ewmh_net_virtual_roots(struct screen_ctx *);
 void			 xu_ewmh_net_current_desktop(struct screen_ctx *);
-void			 xu_ewmh_net_desktop_names(struct screen_ctx *);
+int			 xu_ewmh_get_net_desktop_names(struct screen_ctx *);
+void			 xu_ewmh_set_net_desktop_names(struct screen_ctx *);
 int			 xu_ewmh_get_net_wm_desktop(struct client_ctx *, long *);
 void			 xu_ewmh_set_net_wm_desktop(struct client_ctx *);
 Atom 			*xu_ewmh_get_net_wm_state(struct client_ctx *, int *);

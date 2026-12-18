@@ -340,50 +340,57 @@ xu_ewmh_net_current_desktop(struct screen_ctx *sc)
 	    XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&num, 1);
 }
 
+/* Return 0 only for an absent property, so an empty list survives startup. */
+int
+xu_ewmh_get_net_desktop_names(struct screen_ctx *sc)
+{
+	struct group_ctx	*gc;
+	const char		*name;
+	unsigned char		*data;
+	Atom			 type;
+	unsigned long		 n, left, offset = 0;
+	int			 format;
+
+	if (XGetWindowProperty(X_Dpy, sc->rootwin, ewmh[_NET_DESKTOP_NAMES],
+	    0, 0xffffff, False, cwmh[UTF8_STRING], &type, &format, &n,
+	    &left, &data) != Success)
+		return -1;
+	if (type != None && (type != cwmh[UTF8_STRING] || format != 8 || left)) {
+		XFree(data);
+		return -1;
+	}
+
+	/* Groups are in desktop order. A pager may supply fewer or more names. */
+	TAILQ_FOREACH(gc, &sc->groupq, entry) {
+		name = gc->default_name;
+		if (offset < n) {
+			/* XGetWindowProperty appends a NUL after the last byte. */
+			name = (char *)data + offset;
+			offset += strlen(name) + 1;
+		}
+		if (strcmp(gc->name, name) != 0) {
+			free(gc->name);
+			gc->name = xstrdup(name);
+		}
+	}
+	XFree(data);
+	return type != None;
+}
+
 void
-xu_ewmh_net_desktop_names(struct screen_ctx *sc)
+xu_ewmh_set_net_desktop_names(struct screen_ctx *sc)
 {
 	struct group_ctx	*gc;
 	char			*p, *q;
-	unsigned char		*prop_ret;
-	int			 i = 0, j = 0, nstrings = 0, n = 0;
-	size_t			 len = 0, tlen, slen;
-
-	/* Let group names be overwritten if _NET_DESKTOP_NAMES is set. */
-
-	if ((j = xu_get_prop(sc->rootwin, ewmh[_NET_DESKTOP_NAMES],
-	    cwmh[UTF8_STRING], 0xffffff, (unsigned char **)&prop_ret)) > 0) {
-		prop_ret[j - 1] = '\0'; /* paranoia */
-		while (i < j) {
-			if (prop_ret[i++] == '\0')
-				nstrings++;
-		}
-	}
-
-	p = (char *)prop_ret;
-	while (n < nstrings) {
-		TAILQ_FOREACH(gc, &sc->groupq, entry) {
-			if (gc->num == n) {
-				free(gc->name);
-				gc->name = xstrdup(p);
-				p += strlen(p) + 1;
-				break;
-			}
-		}
-		n++;
-	}
-	if (prop_ret != NULL)
-		XFree(prop_ret);
+	size_t			 len = 0, slen;
 
 	TAILQ_FOREACH(gc, &sc->groupq, entry)
 		len += strlen(gc->name) + 1;
-	q = p = xreallocarray(NULL, len, sizeof(*p));
+	q = p = xmalloc(len);
 
-	tlen = len;
 	TAILQ_FOREACH(gc, &sc->groupq, entry) {
 		slen = strlen(gc->name) + 1;
-		(void)strlcpy(q, gc->name, tlen);
-		tlen -= slen;
+		memcpy(q, gc->name, slen);
 		q += slen;
 	}
 

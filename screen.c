@@ -66,7 +66,8 @@ screen_init(int which)
 	conf_group(sc);
 	screen_update_geometry(sc);
 
-	xu_ewmh_net_desktop_names(sc);
+	if (xu_ewmh_get_net_desktop_names(sc) == 0)
+		xu_ewmh_set_net_desktop_names(sc);
 	xu_ewmh_net_number_of_desktops(sc);
 	xu_ewmh_net_showing_desktop(sc);
 	xu_ewmh_net_virtual_roots(sc);

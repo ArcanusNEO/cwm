@@ -1,6 +1,7 @@
 /* Exercise public X11 behavior on a private two-screen display. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
@@ -138,6 +139,59 @@ focused(Window w)
 
 	XGetInputFocus(dpy, &focus, &revert);
 	return focus == w && item(root, active, 0) == w;
+}
+
+static void
+check_desktop_names(const char *expected, size_t len, int changes)
+{
+	Atom names = atom("_NET_DESKTOP_NAMES"), type;
+	unsigned long n, left;
+	unsigned char *data;
+	int fmt;
+	XEvent e;
+
+	settle();
+	while (XCheckTypedWindowEvent(dpy, root, PropertyNotify, &e)) {
+		if (e.xproperty.atom == names)
+			CHECK(changes-- > 0);
+	}
+	CHECK(changes == 0);
+	CHECK(XGetWindowProperty(dpy, root, names, 0, 1024, False,
+	    AnyPropertyType, &type, &fmt, &n, &left, &data) == Success);
+	if (expected == NULL)
+		CHECK(type == None);
+	else {
+		CHECK(type == atom("UTF8_STRING") && fmt == 8);
+		CHECK(n == len && left == 0);
+		CHECK(len == 0 || memcmp(data, expected, len) == 0);
+	}
+	XFree(data);
+}
+
+static void
+desktop_names(void)
+{
+	static const char defaults[] =
+	    "nogroup\0one\0two\0three\0four\0five\0six\0seven\0eight\0nine";
+	static const char extended[] =
+	    "a\0b\0c\0d\0e\0f\0g\0h\0i\0j\0reserved";
+	static const char partial[] = "work\0rest";
+	Atom names = atom("_NET_DESKTOP_NAMES"), utf8 = atom("UTF8_STRING");
+
+	XSelectInput(dpy, root, PropertyChangeMask);
+	check_desktop_names(defaults, sizeof(defaults), 0);
+	/* Only the pager's own change should generate a notification. */
+	XChangeProperty(dpy, root, names, utf8, 8, PropModeReplace,
+	    (const unsigned char *)extended, sizeof(extended));
+	check_desktop_names(extended, sizeof(extended), 1);
+	XChangeProperty(dpy, root, names, utf8, 8, PropModeReplace,
+	    (const unsigned char *)partial, sizeof(partial));
+	check_desktop_names(partial, sizeof(partial), 1);
+	XChangeProperty(dpy, root, names, utf8, 8, PropModeReplace, NULL, 0);
+	check_desktop_names("", 0, 1);
+	XDeleteProperty(dpy, root, names);
+	check_desktop_names(NULL, 0, 1);
+	XSelectInput(dpy, root, NoEventMask);
 }
 
 static void
@@ -639,6 +693,7 @@ main(void)
 	active = atom("_NET_ACTIVE_WINDOW");
 	clients = atom("_NET_CLIENT_LIST");
 	stack = atom("_NET_CLIENT_LIST_STACKING");
+	desktop_names();
 	cycle_and_reactivate();
 	window_menus();
 	group_bindings();
