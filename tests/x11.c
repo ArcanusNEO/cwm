@@ -129,6 +129,21 @@ restart_binding(void)
 	settle();
 }
 
+static void
+oversized_placement(void)
+{
+	Window w = XCreateSimpleWindow(dpy, root, 0, 0, 1000, 800, 0, 0, 0);
+	XWindowAttributes a;
+
+	XMapWindow(dpy, w);
+	settle();
+	a = attrs(w);
+	CHECK(a.x == 0 && a.y == 0 && a.border_width == 3);
+	CHECK(a.width == 794 && a.height == 594);
+	XDestroyWindow(dpy, w);
+	settle();
+}
+
 static Window
 open_window_menu(Window current)
 {
@@ -235,6 +250,7 @@ main(void)
 	window_menus();
 	focus_and_geometry();
 	restart_binding();
+	oversized_placement();
 	XCloseDisplay(dpy);
 	puts("X11 checks passed");
 	return 0;
