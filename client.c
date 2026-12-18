@@ -570,6 +570,11 @@ client_ptr_inbound(struct client_ctx *cc, int getpos)
 void
 client_ptr_warp(struct client_ctx *cc)
 {
+	/* The client may have shrunk since we saved the pointer. */
+	if (!client_inbound(cc, cc->ptr.x, cc->ptr.y)) {
+		cc->ptr.x = cc->geom.w / 2;
+		cc->ptr.y = cc->geom.h / 2;
+	}
 	xu_ptr_set(cc->win, cc->ptr.x, cc->ptr.y);
 }
 

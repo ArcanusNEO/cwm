@@ -232,6 +232,11 @@ cycle_and_reactivate(void)
 	CHECK(focused(b));
 	check_keyboard_free();
 
+	/* The saved point is outside a after a background resize. */
+	XResizeWindow(dpy, a, 40, 30);
+	send(a, active, 1, None, None);
+	settle();
+	CHECK(focused(a) && pointer_at(a, 20, 15));
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, b);
 	settle();

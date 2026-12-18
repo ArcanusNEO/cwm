@@ -480,10 +480,6 @@ kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 	client_ptr_save(oldcc);
 	client_raise(prevcc);
 	client_raise(newcc);
-	if (!client_inbound(newcc, newcc->ptr.x, newcc->ptr.y)) {
-		newcc->ptr.x = newcc->geom.w / 2;
-		newcc->ptr.y = newcc->geom.h / 2;
-	}
 
 	/* When no client is active, return to the last active one. */
 	if (!(oldcc->flags & (CLIENT_ACTIVE | CLIENT_SKIP_CYCLE))) {
