@@ -325,6 +325,8 @@ menu_handle_key(XEvent *e, struct menu_ctx *mc, struct menu_q *menuq,
 	if (mc->changed) {
 		if (mc->searchstr[0] != '\0')
 			(*mc->match)(menuq, resultq, mc->searchstr);
+		else
+			TAILQ_INIT(resultq);
 	} else if (!mc->list && mc->listing) {
 		TAILQ_INIT(resultq);
 		mc->listing = 0;
