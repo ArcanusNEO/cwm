@@ -712,29 +712,20 @@ client_placement(struct client_ctx *cc)
 		}
 	} else {
 		struct geom	 area;
-		int		 xmouse, ymouse, xslack, yslack;
+		int		 xmouse, ymouse;
 
 		xu_ptr_get(sc->rootwin, &xmouse, &ymouse);
 		area = screen_area(sc, xmouse, ymouse, 1);
 
-		xmouse = MAX(MAX(xmouse, area.x) - cc->geom.w / 2, area.x);
-		ymouse = MAX(MAX(ymouse, area.y) - cc->geom.h / 2, area.y);
-
-		xslack = area.x + area.w - cc->geom.w - cc->bwidth * 2;
-		yslack = area.y + area.h - cc->geom.h - cc->bwidth * 2;
-
-		if (xslack >= area.x) {
-			cc->geom.x = MAX(MIN(xmouse, xslack), area.x);
-		} else {
-			cc->geom.x = area.x;
-			cc->geom.w = area.x + area.w;
-		}
-		if (yslack >= area.y) {
-			cc->geom.y = MAX(MIN(ymouse, yslack), area.y);
-		} else {
-			cc->geom.y = area.y;
-			cc->geom.h = area.y + area.h;
-		}
+		/* Reserve both borders before fitting the content. */
+		area.w = MAX(1, area.w - 2LL * cc->bwidth);
+		area.h = MAX(1, area.h - 2LL * cc->bwidth);
+		cc->geom.w = MIN(cc->geom.w, area.w);
+		cc->geom.h = MIN(cc->geom.h, area.h);
+		cc->geom.x = MAX(area.x, MIN(xmouse - cc->geom.w / 2,
+		    area.x + area.w - cc->geom.w));
+		cc->geom.y = MAX(area.y, MIN(ymouse - cc->geom.h / 2,
+		    area.y + area.h - cc->geom.h));
 	}
 }
 
