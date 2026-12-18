@@ -165,19 +165,15 @@ group_movetogroup(struct client_ctx *cc, int idx)
 }
 
 void
-group_toggle_membership(struct client_ctx *cc)
+group_toggle_membership(struct client_ctx *cc, int highlight)
 {
-	struct screen_ctx	*sc = cc->sc;
-	struct group_ctx	*gc = sc->group_active;
+	struct group_ctx	*gc = cc->sc->group_active;
 
-	if (cc->gc == gc) {
-		group_assign(NULL, cc);
-		cc->flags |= CLIENT_UNGROUP;
-	} else {
-		group_assign(gc, cc);
-		cc->flags |= CLIENT_GROUP;
+	group_assign(cc->gc == gc ? NULL : gc, cc);
+	if (highlight) {
+		cc->flags |= cc->gc ? CLIENT_GROUP : CLIENT_UNGROUP;
+		client_draw_border(cc);
 	}
-	client_draw_border(cc);
 }
 
 int

@@ -258,6 +258,7 @@ TAILQ_HEAD(screen_q, screen_ctx);
 struct cargs {
 	char		*cmd;
 	int		 flag;
+	unsigned int	 modmask;
 	enum {
 		CWM_XEV_KEY,
 		CWM_XEV_BTN
@@ -483,7 +484,7 @@ int			 group_restore(struct client_ctx *);
 void			 group_show(struct group_ctx *);
 void			 group_toggle(struct screen_ctx *, int);
 void			 group_toggle_all(struct screen_ctx *);
-void			 group_toggle_membership(struct client_ctx *);
+void			 group_toggle_membership(struct client_ctx *, int);
 void			 group_update_names(struct screen_ctx *);
 
 void			 search_match_client(struct menu_q *, struct menu_q *,

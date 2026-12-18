@@ -119,6 +119,17 @@ window(int x, int class)
 }
 
 static int
+pointer_at(Window w, int x, int y)
+{
+	Window r, child;
+	int rx, ry, wx, wy;
+	unsigned int mask;
+
+	return XQueryPointer(dpy, w, &r, &child, &rx, &ry, &wx, &wy, &mask) &&
+	    wx == x && wy == y;
+}
+
+static int
 focused(Window w)
 {
 	Window focus;
@@ -156,6 +167,34 @@ oversized_placement(void)
 	CHECK(a.x == 0 && a.y == 0 && a.border_width == 3);
 	CHECK(a.width == 794 && a.height == 594);
 	XDestroyWindow(dpy, w);
+	settle();
+}
+
+static void
+cycle_and_reactivate(void)
+{
+	Window a = window(30, 1), b = window(300, 1);
+
+	XMapWindow(dpy, a);
+	settle();
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 100, 70);
+	XMapWindow(dpy, b);
+	settle();
+	CHECK(focused(b));
+	key(XK_F4, 0);
+	CHECK(focused(a) && pointer_at(a, 100, 70));
+	/* No modifier release will follow a single-key cycle. */
+	CHECK(XGrabKeyboard(dpy, root, True, GrabModeAsync, GrabModeAsync,
+	    CurrentTime) == GrabSuccess);
+	XUngrabKeyboard(dpy, CurrentTime);
+	key(XK_F4, ShiftMask);
+	CHECK(focused(b));
+	CHECK(XGrabKeyboard(dpy, root, True, GrabModeAsync, GrabModeAsync,
+	    CurrentTime) == GrabSuccess);
+	XUngrabKeyboard(dpy, CurrentTime);
+
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
 	settle();
 }
 
@@ -208,6 +247,28 @@ window_menus(void)
 
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, b);
+	settle();
+}
+
+static void
+group_bindings(void)
+{
+	Window w = window(30, 1);
+	Atom group = atom("_NET_WM_DESKTOP");
+
+	XMapWindow(dpy, w);
+	settle();
+	key(XK_F6, 0);
+	CHECK(item(w, group, 0) == 1);
+	CHECK(XGrabKeyboard(dpy, root, True, GrabModeAsync, GrabModeAsync,
+	    CurrentTime) == GrabSuccess);
+	XUngrabKeyboard(dpy, CurrentTime);
+	key(XK_F6, ShiftMask);
+	CHECK(item(w, group, 0) == (unsigned long)-1);
+	CHECK(XGrabKeyboard(dpy, root, True, GrabModeAsync, GrabModeAsync,
+	    CurrentTime) == GrabSuccess);
+	XUngrabKeyboard(dpy, CurrentTime);
+	XDestroyWindow(dpy, w);
 	settle();
 }
 
@@ -273,7 +334,9 @@ main(void)
 	active = atom("_NET_ACTIVE_WINDOW");
 	clients = atom("_NET_CLIENT_LIST");
 	stack = atom("_NET_CLIENT_LIST_STACKING");
+	cycle_and_reactivate();
 	window_menus();
+	group_bindings();
 	focus_and_geometry();
 	restart_binding();
 	oversized_placement();

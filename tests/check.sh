@@ -24,6 +24,10 @@ read -r number <"$dir/display" || { cat "$dir/log" >&2; exit 1; }
 export DISPLAY=:$number
 cat >"$dir/cwmrc" <<EOF
 borderwidth 3
+bind-key F4 window-cycle
+bind-key S-F4 window-rcycle
+bind-key F6 window-group
+bind-key S-F6 window-group
 EOF
 ./cwm -c "$dir/cwmrc" &
 wm=$!

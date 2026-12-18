@@ -451,13 +451,13 @@ kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 		}
 	}
 
-	/* For X apps that ignore/steal events. */
-	if (cargs->xev == CWM_XEV_KEY)
-		XGrabKeyboard(X_Dpy, sc->rootwin, True,
-		    GrabModeAsync, GrabModeAsync, CurrentTime);
+	/* A plain key or Shift alone has no cycling modifier to release. */
+	sc->cycling = (cargs->modmask & ~ShiftMask) != 0;
+	if (sc->cycling && cargs->xev == CWM_XEV_KEY &&
+	    XGrabKeyboard(X_Dpy, sc->rootwin, True,
+	    GrabModeAsync, GrabModeAsync, CurrentTime) != GrabSuccess)
+		sc->cycling = 0;
 
-	/* Reset when cycling mod is released. XXX I hate this hack */
-	sc->cycling = 1;
 	client_ptr_save(oldcc);
 	client_raise(prevcc);
 	client_raise(newcc);
@@ -481,13 +481,14 @@ void
 kbfunc_client_toggle_group(void *ctx, struct cargs *cargs)
 {
 	struct client_ctx	*cc = ctx;
+	int			 highlight = cargs->xev == CWM_XEV_BTN;
 
-	/* For X apps that ignore/steal events. */
-	if (cargs->xev == CWM_XEV_KEY)
-		XGrabKeyboard(X_Dpy, cc->win, True,
-		    GrabModeAsync, GrabModeAsync, CurrentTime);
+	/* Only a button or a non-Shift modifier release ends the highlight. */
+	if (cargs->xev == CWM_XEV_KEY && (cargs->modmask & ~ShiftMask))
+		highlight = XGrabKeyboard(X_Dpy, cc->win, True,
+		    GrabModeAsync, GrabModeAsync, CurrentTime) == GrabSuccess;
 
-	group_toggle_membership(cc);
+	group_toggle_membership(cc, highlight);
 }
 
 void

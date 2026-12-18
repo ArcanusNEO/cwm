@@ -259,6 +259,7 @@ xev_handle_buttonpress(XEvent *ee)
 	}
 	if (mb == NULL)
 		return;
+	mb->cargs->modmask = e->state;
 	mb->cargs->xev = CWM_XEV_BTN;
 	switch (mb->context) {
 	case CWM_CONTEXT_CC:
@@ -328,6 +329,7 @@ xev_handle_keypress(XEvent *ee)
 	}
 	if (kb == NULL)
 		return;
+	kb->cargs->modmask = e->state;
 	kb->cargs->xev = CWM_XEV_KEY;
 	switch (kb->context) {
 	case CWM_CONTEXT_CC:
@@ -367,15 +369,14 @@ xev_handle_keyrelease(XEvent *ee)
 	for (i = 0; i < nitems(modkeys); i++) {
 		if (keysym == modkeys[i]) {
 			if ((cc = client_current(sc)) != NULL) {
-				if (sc->cycling) {
-					sc->cycling = 0;
+				if (sc->cycling)
 					client_mtf(cc);
-				}
 				if (cc->flags & CLIENT_HIGHLIGHT) {
 					cc->flags &= ~CLIENT_HIGHLIGHT;
 					client_draw_border(cc);
 				}
 			}
+			sc->cycling = 0;
 			XUngrabKeyboard(X_Dpy, CurrentTime);
 			break;
 		}
