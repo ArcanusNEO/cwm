@@ -17,7 +17,7 @@
 
 static Display *dpy;
 static Window root, fence;
-static Atom state, hidden, desktop, group, active, clients, stack;
+static Atom state, hidden, above, modal, desktop, group, active, clients, stack;
 
 static Atom
 atom(const char *name)
@@ -618,6 +618,15 @@ stacking(void)
 	settle();
 	CHECK(item(root, clients, 0) == a && item(root, stack, 1) == a);
 	CHECK(attrs(b).map_state == IsViewable);
+
+	/* MODAL and ABOVE intentionally share a single layer toggle. */
+	send(b, state, 2, modal, above);
+	settle();
+	CHECK(item(b, state, 0) == above && item(b, state, 1) == modal);
+	CHECK(item(root, stack, 1) == b);
+	send(b, state, 0, modal, None);
+	settle();
+	CHECK(item(b, state, 0) == None);
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, b);
 	settle();
@@ -688,6 +697,8 @@ main(void)
 	fence = window(0, 0);
 	state = atom("_NET_WM_STATE");
 	hidden = atom("_NET_WM_STATE_HIDDEN");
+	above = atom("_NET_WM_STATE_ABOVE");
+	modal = atom("_NET_WM_STATE_MODAL");
 	desktop = atom("_NET_CURRENT_DESKTOP");
 	group = atom("_NET_WM_DESKTOP");
 	active = atom("_NET_ACTIVE_WINDOW");

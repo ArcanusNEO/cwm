@@ -33,6 +33,9 @@
 
 static void			 client_apply_geom(struct client_ctx *);
 static void			 client_class_hint(struct client_ctx *);
+static int			 client_has_above(struct screen_ctx *);
+static struct client_ctx	*client_highest_normal(struct screen_ctx *);
+static struct client_ctx	*client_lowest_above(struct screen_ctx *);
 static void			 client_ignore_transients(struct client_ctx *);
 static void			 client_publish_visibility(struct client_ctx *, int);
 static void			 client_read_transient(struct client_ctx *);
@@ -130,8 +133,8 @@ client_init(Window win, struct screen_ctx *sc)
 		else
 			client_hide(cc);
 	} else {
-		/* Discard stale HIDDEN and states rejected by ignore. */
-		if (had_hidden || (cc->flags & CLIENT_IGNORE))
+		/* Publish inherited ABOVE and discard stale or rejected states. */
+		if (had_hidden || (cc->flags & (CLIENT_ABOVE | CLIENT_IGNORE)))
 			xu_ewmh_set_net_wm_state(cc);
 		if (scanning)
 			client_map(cc);
@@ -408,6 +411,18 @@ client_refit_axis(struct client_ctx *cc)
 }
 
 void
+client_toggle_above(struct client_ctx *cc)
+{
+	/* Change only this window's layer, even if it covers an open dialog. */
+	cc->flags ^= CLIENT_ABOVE;
+
+	if (!(cc->flags & CLIENT_HIDDEN))
+		client_raise(cc);
+
+	xu_ewmh_set_net_wm_state(cc);
+}
+
+void
 client_toggle_fullscreen(struct client_ctx *cc)
 {
 	struct screen_ctx	*sc = cc->sc;
@@ -620,17 +635,100 @@ client_move(struct client_ctx *cc)
 	client_config(cc);
 }
 
+static int
+client_has_above(struct screen_ctx *sc)
+{
+	struct client_ctx	*cc;
+
+	TAILQ_FOREACH(cc, &sc->clientq, entry) {
+		if ((cc->flags & CLIENT_ABOVE) &&
+		    !(cc->flags & CLIENT_HIDDEN))
+			return 1;
+	}
+	return 0;
+}
+
+static struct client_ctx *
+client_lowest_above(struct screen_ctx *sc)
+{
+	Window			*wins, w0, w1;
+	struct client_ctx	*cc = NULL;
+	unsigned int		 nwins, i;
+
+	if (!XQueryTree(X_Dpy, sc->rootwin, &w0, &w1, &wins, &nwins))
+		return NULL;
+
+	for (i = 0; i < nwins; i++) {
+		if ((cc = client_find(wins[i])) == NULL)
+			continue;
+		if ((cc->flags & CLIENT_ABOVE) &&
+		    !(cc->flags & CLIENT_HIDDEN))
+			break;
+	}
+	XFree(wins);
+
+	return((i < nwins) ? cc : NULL);
+}
+
+static struct client_ctx *
+client_highest_normal(struct screen_ctx *sc)
+{
+	Window			*wins, w0, w1;
+	struct client_ctx	*cc = NULL;
+	unsigned int		 nwins, i;
+
+	if (!XQueryTree(X_Dpy, sc->rootwin, &w0, &w1, &wins, &nwins))
+		return NULL;
+
+	for (i = nwins; i > 0; i--) {
+		if ((cc = client_find(wins[i - 1])) == NULL)
+			continue;
+		if (!(cc->flags & (CLIENT_ABOVE | CLIENT_HIDDEN)))
+			break;
+	}
+	XFree(wins);
+
+	return((i > 0) ? cc : NULL);
+}
+
 void
 client_lower(struct client_ctx *cc)
 {
+	struct client_ctx	*normal;
+	XWindowChanges		 wc;
+
 	cc->sc->stacking_dirty = 1;
+	if ((cc->flags & CLIENT_ABOVE) &&
+	    (normal = client_highest_normal(cc->sc)) != NULL) {
+		wc.sibling = normal->win;
+		wc.stack_mode = Above;
+		XConfigureWindow(X_Dpy, cc->win, CWSibling | CWStackMode, &wc);
+		return;
+	}
+
 	XLowerWindow(X_Dpy, cc->win);
 }
 
 void
 client_raise(struct client_ctx *cc)
 {
+	struct client_ctx	*above;
+	XWindowChanges		 wc;
+
 	cc->sc->stacking_dirty = 1;
+	if (cc->flags & CLIENT_ABOVE) {
+		XRaiseWindow(X_Dpy, cc->win);
+		return;
+	}
+
+	if (client_has_above(cc->sc) &&
+	    (above = client_lowest_above(cc->sc)) != NULL) {
+		wc.sibling = above->win;
+		wc.stack_mode = Below;
+		XConfigureWindow(X_Dpy, cc->win, CWSibling | CWStackMode, &wc);
+		return;
+	}
+
 	XRaiseWindow(X_Dpy, cc->win);
 }
 
@@ -1114,6 +1212,8 @@ client_read_transient(struct client_ctx *cc)
 	if ((tc = client_find(cc->transient_for)) != NULL) {
 		if (tc->flags & CLIENT_IGNORE)
 			client_inherit_ignore(cc, tc);
+		if (tc->flags & CLIENT_ABOVE)
+			cc->flags |= CLIENT_ABOVE;
 	}
 }
 
@@ -1156,6 +1256,11 @@ client_transient(struct client_ctx *cc)
 	int	 oflags = cc->flags;
 
 	client_read_transient(cc);
+	if ((cc->flags & CLIENT_ABOVE) && !(oflags & CLIENT_ABOVE)) {
+		if (!(cc->flags & CLIENT_HIDDEN))
+			client_raise(cc);
+		xu_ewmh_set_net_wm_state(cc);
+	}
 	if ((cc->flags & CLIENT_IGNORE) && !(oflags & CLIENT_IGNORE)) {
 		client_sync_ignore(cc);
 		client_ignore_transients(cc);

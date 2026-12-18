@@ -130,6 +130,12 @@ screen_scan(struct screen_ctx *sc)
 	free(visited);
 	free(path);
 
+	/* Existing windows were mapped in place; retain order within each layer. */
+	for (i = 0; i < nwins; i++) {
+		if ((cc = client_find(wins[i])) != NULL &&
+		    (cc->flags & CLIENT_ABOVE) && !(cc->flags & CLIENT_HIDDEN))
+			client_raise(cc);
+	}
 	XFree(wins);
 	if ((cc = client_find(cwin)) != NULL)
 		client_set_active(cc, CurrentTime);
