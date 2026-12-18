@@ -40,7 +40,7 @@
 
 #define HASH_MARKER	"|1|"
 
-extern sig_atomic_t	 cwm_status;
+extern volatile sig_atomic_t	 cwm_status;
 
 static void kbfunc_amount(int, int, int *, int *);
 static void kbfunc_client_move_kb(void *, struct cargs *);

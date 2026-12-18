@@ -113,6 +113,22 @@ focused(Window w)
 	return focus == w && item(root, active, 0) == w;
 }
 
+static void
+restart_binding(void)
+{
+	Atom check = atom("_NET_SUPPORTING_WM_CHECK");
+	XEvent e;
+
+	/* Wait for the new WM without sending a second event to wake it. */
+	XSelectInput(dpy, root, PropertyChangeMask);
+	key_press(root, XK_r, ControlMask | Mod1Mask | ShiftMask);
+	do {
+		XWindowEvent(dpy, root, PropertyChangeMask, &e);
+	} while (e.xproperty.atom != check);
+	XSelectInput(dpy, root, NoEventMask);
+	settle();
+}
+
 static Window
 open_window_menu(Window current)
 {
@@ -218,6 +234,7 @@ main(void)
 	active = atom("_NET_ACTIVE_WINDOW");
 	window_menus();
 	focus_and_geometry();
+	restart_binding();
 	XCloseDisplay(dpy);
 	puts("X11 checks passed");
 	return 0;
