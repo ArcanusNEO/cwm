@@ -50,6 +50,7 @@ client_init(Window win, struct screen_ctx *sc)
 	struct client_ctx	*cc;
 	XWindowAttributes	 wattr;
 	int			 mapped, scanning = (sc != NULL), had_hidden;
+	int			 urgent_hint;
 	long			 state;
 
 	if (win == None)
@@ -94,6 +95,7 @@ client_init(Window win, struct screen_ctx *sc)
 	conf_client(cc);
 
 	client_wm_hints(cc);
+	urgent_hint = cc->flags & CLIENT_URGENCY;
 	client_class_hint(cc);
 	client_wm_protocols(cc);
 	client_get_sizehints(cc);
@@ -132,8 +134,9 @@ client_init(Window win, struct screen_ctx *sc)
 		else
 			client_hide(cc);
 	} else {
-		/* Publish inherited ABOVE and discard stale or rejected states. */
-		if (had_hidden || (cc->flags & (CLIENT_ABOVE | CLIENT_IGNORE)))
+		/* Publish initial hints and discard stale states. */
+		if (had_hidden || urgent_hint ||
+		    (cc->flags & (CLIENT_ABOVE | CLIENT_IGNORE)))
 			xu_ewmh_set_net_wm_state(cc);
 		if (scanning)
 			client_map(cc);
@@ -308,6 +311,22 @@ client_recheck_focus(struct client_ctx *cc)
 	XSetInputFocus(X_Dpy, cc->sc->rootwin, RevertToPointerRoot, CurrentTime);
 }
 
+static void
+client_set_urgency(struct client_ctx *cc, int urgent)
+{
+	if (cc->flags & CLIENT_ACTIVE)
+		urgent = 0;
+	if (!!(cc->flags & CLIENT_URGENCY) == urgent)
+		return;
+
+	if (urgent)
+		cc->flags |= CLIENT_URGENCY;
+	else
+		cc->flags &= ~CLIENT_URGENCY;
+	client_draw_border(cc);
+	xu_ewmh_set_net_wm_state(cc);
+}
+
 int
 client_set_active(struct client_ctx *cc, Time time)
 {
@@ -350,8 +369,10 @@ client_set_active(struct client_ctx *cc, Time time)
 		client_mtf(cc);
 
 	cc->flags |= CLIENT_ACTIVE;
-	cc->flags &= ~CLIENT_URGENCY;
-	client_draw_border(cc);
+	if (cc->flags & CLIENT_URGENCY)
+		client_set_urgency(cc, 0);
+	else
+		client_draw_border(cc);
 	conf_grab_mouse(cc->win);
 	return 1;
 }
@@ -1129,10 +1150,9 @@ client_show(struct client_ctx *cc)
 }
 
 void
-client_urgency(struct client_ctx *cc)
+client_toggle_urgency(struct client_ctx *cc)
 {
-	if (!(cc->flags & CLIENT_ACTIVE))
-		cc->flags |= CLIENT_URGENCY;
+	client_set_urgency(cc, !(cc->flags & CLIENT_URGENCY));
 }
 
 void
@@ -1208,8 +1228,9 @@ client_wm_hints(struct client_ctx *cc)
 	if ((wmh = XGetWMHints(X_Dpy, cc->win)) != NULL) {
 		if (wmh->flags & InputHint)
 			cc->flags |= wmh->input ? CLIENT_INPUT : CLIENT_NOINPUT;
-		if ((wmh->flags & XUrgencyHint))
-			client_urgency(cc);
+		/* WM_HINTS raises alerts; activation or EWMH dismisses them. */
+		if ((wmh->flags & XUrgencyHint) && !(cc->flags & CLIENT_ACTIVE))
+			cc->flags |= CLIENT_URGENCY;
 		if ((wmh->flags & StateHint))
 			cc->initial_state = wmh->initial_state;
 		XFree(wmh);

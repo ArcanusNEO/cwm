@@ -507,7 +507,7 @@ xu_ewmh_handle_net_wm_state_msg(struct client_ctx *cc, int action,
 			client_toggle_fullscreen },
 		{ _NET_WM_STATE_DEMANDS_ATTENTION,
 			CLIENT_URGENCY,
-			client_urgency },
+			client_toggle_urgency },
 		{ _NET_WM_STATE_SKIP_PAGER,
 			CLIENT_SKIP_PAGER,
 			client_toggle_skip_pager},
@@ -566,16 +566,16 @@ xu_ewmh_restore_net_wm_state(struct client_ctx *cc)
 
 	atoms = xu_ewmh_read_net_wm_state(xu_ewmh_request_net_wm_state(cc), &n);
 	/*
-	 * State toggles below rewrite the property.  Establish the layer first
-	 * so they preserve MODAL regardless of its position in the snapshot.
+	 * State toggles below rewrite the property.  Restore the layer and
+	 * urgency first so MODAL and DEMANDS_ATTENTION survive in any order.
 	 * client_show() or screen_scan() stacks the visible window.
 	 */
 	for (i = 0; i < n; i++) {
 		if (atoms[i] == ewmh[_NET_WM_STATE_ABOVE] ||
-		    atoms[i] == ewmh[_NET_WM_STATE_MODAL]) {
+		    atoms[i] == ewmh[_NET_WM_STATE_MODAL])
 			cc->flags |= CLIENT_ABOVE;
-			break;
-		}
+		if (atoms[i] == ewmh[_NET_WM_STATE_DEMANDS_ATTENTION])
+			cc->flags |= CLIENT_URGENCY;
 	}
 	for (i = 0; i < n; i++) {
 		if (atoms[i] == ewmh[_NET_WM_STATE_STICKY])
@@ -588,8 +588,6 @@ xu_ewmh_restore_net_wm_state(struct client_ctx *cc)
 			had_hidden = 1;
 		if (atoms[i] == ewmh[_NET_WM_STATE_FULLSCREEN])
 			client_toggle_fullscreen(cc);
-		if (atoms[i] == ewmh[_NET_WM_STATE_DEMANDS_ATTENTION])
-			client_urgency(cc);
 		if (atoms[i] == ewmh[_NET_WM_STATE_SKIP_PAGER])
 			client_toggle_skip_pager(cc);
 		if (atoms[i] == ewmh[_NET_WM_STATE_SKIP_TASKBAR])
