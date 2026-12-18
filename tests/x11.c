@@ -1,6 +1,7 @@
 /* Exercise public X11 behavior on a private two-screen display. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
@@ -16,7 +17,7 @@
 
 static Display *dpy;
 static Window root, fence;
-static Atom state, hidden, desktop, group, active, clients, stack;
+static Atom state, hidden, above, modal, desktop, group, active, clients, stack;
 
 static Atom
 atom(const char *name)
@@ -146,6 +147,59 @@ focused(Window w)
 
 	XGetInputFocus(dpy, &focus, &revert);
 	return focus == w && item(root, active, 0) == w;
+}
+
+static void
+check_desktop_names(const char *expected, size_t len, int changes)
+{
+	Atom names = atom("_NET_DESKTOP_NAMES"), type;
+	unsigned long n, left;
+	unsigned char *data;
+	int fmt;
+	XEvent e;
+
+	settle();
+	while (XCheckTypedWindowEvent(dpy, root, PropertyNotify, &e)) {
+		if (e.xproperty.atom == names)
+			CHECK(changes-- > 0);
+	}
+	CHECK(changes == 0);
+	CHECK(XGetWindowProperty(dpy, root, names, 0, 1024, False,
+	    AnyPropertyType, &type, &fmt, &n, &left, &data) == Success);
+	if (expected == NULL)
+		CHECK(type == None);
+	else {
+		CHECK(type == atom("UTF8_STRING") && fmt == 8);
+		CHECK(n == len && left == 0);
+		CHECK(len == 0 || memcmp(data, expected, len) == 0);
+	}
+	XFree(data);
+}
+
+static void
+desktop_names(void)
+{
+	static const char defaults[] =
+	    "nogroup\0one\0two\0three\0four\0five\0six\0seven\0eight\0nine";
+	static const char extended[] =
+	    "a\0b\0c\0d\0e\0f\0g\0h\0i\0j\0reserved";
+	static const char partial[] = "work\0rest";
+	Atom names = atom("_NET_DESKTOP_NAMES"), utf8 = atom("UTF8_STRING");
+
+	XSelectInput(dpy, root, PropertyChangeMask);
+	check_desktop_names(defaults, sizeof(defaults), 0);
+	/* Only the pager's own change should generate a notification. */
+	XChangeProperty(dpy, root, names, utf8, 8, PropModeReplace,
+	    (const unsigned char *)extended, sizeof(extended));
+	check_desktop_names(extended, sizeof(extended), 1);
+	XChangeProperty(dpy, root, names, utf8, 8, PropModeReplace,
+	    (const unsigned char *)partial, sizeof(partial));
+	check_desktop_names(partial, sizeof(partial), 1);
+	XChangeProperty(dpy, root, names, utf8, 8, PropModeReplace, NULL, 0);
+	check_desktop_names("", 0, 1);
+	XDeleteProperty(dpy, root, names);
+	check_desktop_names(NULL, 0, 1);
+	XSelectInput(dpy, root, NoEventMask);
 }
 
 static void
@@ -732,6 +786,15 @@ stacking(void)
 	settle();
 	CHECK(item(root, clients, 0) == a && item(root, stack, 1) == a);
 	CHECK(attrs(b).map_state == IsViewable);
+
+	/* MODAL and ABOVE intentionally share a single layer toggle. */
+	send(b, state, 2, modal, above);
+	settle();
+	CHECK(item(b, state, 0) == above && item(b, state, 1) == modal);
+	CHECK(item(root, stack, 1) == b);
+	send(b, state, 0, modal, None);
+	settle();
+	CHECK(item(b, state, 0) == None);
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, b);
 	settle();
@@ -818,6 +881,66 @@ restart_hidden_stack(void)
 	settle();
 }
 
+static int
+stack_index(Window w)
+{
+	unsigned long v;
+	int i;
+
+	for (i = 0; (v = item(root, stack, i)) != None; i++)
+		if (v == w)
+			return i;
+	return -1;
+}
+
+static void
+mixed_stack_ranks(int restart, int on_top)
+{
+	Window w[5];
+	unsigned long groups[] = { 2, 2, 1, 1, 1 };
+	int i, rank, prev = -1;
+
+	/* Two windows in another group below a partially visible group. */
+	for (i = 0; i < 5; i++) {
+		w[i] = window(30, 1);
+		XChangeProperty(dpy, w[i], group, XA_CARDINAL, 32,
+		    PropModeReplace, (unsigned char *)&groups[i], 1);
+		if (on_top && i >= 2)
+			XChangeProperty(dpy, w[i], state, XA_ATOM, 32,
+			    PropModeReplace, (unsigned char *)&above, 1);
+		XMapWindow(dpy, w[i]);
+		settle();
+	}
+	send(root, desktop, 1, None, None);
+	settle();
+	XIconifyWindow(dpy, w[3], 0);
+	settle();
+	CHECK(attrs(w[0]).map_state == IsUnmapped);
+	CHECK(attrs(w[1]).map_state == IsUnmapped);
+	CHECK(attrs(w[3]).map_state == IsUnmapped);
+	if (restart)
+		restart_binding();
+	else {
+		/* Removing lower windows shifts the ranks of all three peers. */
+		XDestroyWindow(dpy, w[0]);
+		XDestroyWindow(dpy, w[1]);
+		settle();
+	}
+	send(root, desktop, 2, None, None);
+	send(root, desktop, 1, None, None);
+	settle();
+	for (i = 2; i < 5; i++) {
+		CHECK(attrs(w[i]).map_state == IsViewable);
+		rank = stack_index(w[i]);
+		CHECK(rank > prev);
+		prev = rank;
+	}
+	CHECK(focused(w[4]));
+	for (i = restart ? 0 : 2; i < 5; i++)
+		XDestroyWindow(dpy, w[i]);
+	send(root, desktop, 1, None, None);
+	settle();
+}
 
 int
 main(void)
@@ -831,11 +954,14 @@ main(void)
 	fence = window(0, 0);
 	state = atom("_NET_WM_STATE");
 	hidden = atom("_NET_WM_STATE_HIDDEN");
+	above = atom("_NET_WM_STATE_ABOVE");
+	modal = atom("_NET_WM_STATE_MODAL");
 	desktop = atom("_NET_CURRENT_DESKTOP");
 	group = atom("_NET_WM_DESKTOP");
 	active = atom("_NET_ACTIVE_WINDOW");
 	clients = atom("_NET_CLIENT_LIST");
 	stack = atom("_NET_CLIENT_LIST_STACKING");
+	desktop_names();
 	cycle_and_reactivate();
 	window_menus();
 	group_bindings();
@@ -847,6 +973,9 @@ main(void)
 	screens();
 	stacking();
 	restart_hidden_stack();
+	mixed_stack_ranks(1, 0);
+	mixed_stack_ranks(1, 1);
+	mixed_stack_ranks(0, 0);
 	restart_group();
 	restart_focus();
 	maximize_after_move();

@@ -68,7 +68,8 @@ screen_init(int which)
 	conf_group(sc);
 	screen_update_geometry(sc);
 
-	xu_ewmh_net_desktop_names(sc);
+	if (xu_ewmh_get_net_desktop_names(sc) == 0)
+		xu_ewmh_set_net_desktop_names(sc);
 	xu_ewmh_net_number_of_desktops(sc);
 	xu_ewmh_net_showing_desktop(sc);
 	xu_ewmh_net_virtual_roots(sc);
@@ -131,12 +132,14 @@ screen_scan(struct screen_ctx *sc)
 	free(visited);
 	free(path);
 
-	/* Remember the tree order on restart, including hidden groups. */
+	/* Existing windows were mapped in place; retain order within each layer. */
 	for (i = 0; i < nwins; i++) {
 		if ((cc = client_find(wins[i])) == NULL)
 			continue;
 		/* Seed the ranks of groups that start out hidden. */
 		cc->stackingorder = s++;
+		if (cc->flags & CLIENT_ABOVE)
+			client_raise(cc);
 	}
 	XFree(wins);
 	if ((cc = client_find(cwin)) != NULL && !(cc->flags & CLIENT_IGNORE))

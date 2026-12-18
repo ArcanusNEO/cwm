@@ -224,12 +224,9 @@ xev_handle_propertynotify(XEvent *ee)
 				client_wm_protocols(cc);
 			break;
 		}
-	} else {
-		if (e->atom == ewmh[_NET_DESKTOP_NAMES])  {
-			if ((sc = screen_find(e->window)) != NULL)
-				xu_ewmh_net_desktop_names(sc);
-		}
-	}
+	} else if (e->atom == ewmh[_NET_DESKTOP_NAMES] &&
+	    (sc = screen_find(e->window)) != NULL)
+		xu_ewmh_get_net_desktop_names(sc);
 }
 
 static void

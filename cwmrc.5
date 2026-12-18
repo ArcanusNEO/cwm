@@ -342,6 +342,18 @@ Manually frozen windows do not participate in tiling.
 .It window-stick
 Keep the current window visible across group changes.
 The window retains its group membership.
+.It window-above
+Toggle keeping current window above normal windows.
+The EWMH hints
+.Dv _NET_WM_STATE_MODAL
+and
+.Dv _NET_WM_STATE_ABOVE
+control the same stacking state: removing either clears that state.
+A dialog inherits this state if its parent is already kept above when
+.Xr cwm 1
+processes the dialog's transient hint.
+Turning on this state for the parent later does not raise its existing
+dialogs with it; the parent may cover them.
 .It window-fullscreen
 Full-screen current window (gap + border removed).
 .It window-maximize

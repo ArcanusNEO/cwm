@@ -182,6 +182,8 @@ xu_atom_init(void)
 		"_NET_WM_STATE_DEMANDS_ATTENTION",
 		"_NET_WM_STATE_SKIP_PAGER",
 		"_NET_WM_STATE_SKIP_TASKBAR",
+		"_NET_WM_STATE_ABOVE",
+		"_NET_WM_STATE_MODAL",
 		"_CWM_WM_STATE_FREEZE",
 	};
 
@@ -360,50 +362,57 @@ xu_ewmh_get_net_current_desktop(struct screen_ctx *sc)
 	return (num >= 0 && num < Conf.ngroups) ? num : 1;
 }
 
+/* Return 0 only for an absent property, so an empty list survives startup. */
+int
+xu_ewmh_get_net_desktop_names(struct screen_ctx *sc)
+{
+	struct group_ctx	*gc;
+	const char		*name;
+	unsigned char		*data;
+	Atom			 type;
+	unsigned long		 n, left, offset = 0;
+	int			 format;
+
+	if (XGetWindowProperty(X_Dpy, sc->rootwin, ewmh[_NET_DESKTOP_NAMES],
+	    0, 0xffffff, False, cwmh[UTF8_STRING], &type, &format, &n,
+	    &left, &data) != Success)
+		return -1;
+	if (type != None && (type != cwmh[UTF8_STRING] || format != 8 || left)) {
+		XFree(data);
+		return -1;
+	}
+
+	/* Groups are in desktop order. A pager may supply fewer or more names. */
+	TAILQ_FOREACH(gc, &sc->groupq, entry) {
+		name = gc->default_name;
+		if (offset < n) {
+			/* XGetWindowProperty appends a NUL after the last byte. */
+			name = (char *)data + offset;
+			offset += strlen(name) + 1;
+		}
+		if (strcmp(gc->name, name) != 0) {
+			free(gc->name);
+			gc->name = xstrdup(name);
+		}
+	}
+	XFree(data);
+	return type != None;
+}
+
 void
-xu_ewmh_net_desktop_names(struct screen_ctx *sc)
+xu_ewmh_set_net_desktop_names(struct screen_ctx *sc)
 {
 	struct group_ctx	*gc;
 	char			*p, *q;
-	unsigned char		*prop_ret;
-	int			 i = 0, j = 0, nstrings = 0, n = 0;
-	size_t			 len = 0, tlen, slen;
-
-	/* Let group names be overwritten if _NET_DESKTOP_NAMES is set. */
-
-	if ((j = xu_get_prop(sc->rootwin, ewmh[_NET_DESKTOP_NAMES],
-	    cwmh[UTF8_STRING], 0xffffff, (unsigned char **)&prop_ret)) > 0) {
-		prop_ret[j - 1] = '\0'; /* paranoia */
-		while (i < j) {
-			if (prop_ret[i++] == '\0')
-				nstrings++;
-		}
-	}
-
-	p = (char *)prop_ret;
-	while (n < nstrings) {
-		TAILQ_FOREACH(gc, &sc->groupq, entry) {
-			if (gc->num == n) {
-				free(gc->name);
-				gc->name = xstrdup(p);
-				p += strlen(p) + 1;
-				break;
-			}
-		}
-		n++;
-	}
-	if (prop_ret != NULL)
-		XFree(prop_ret);
+	size_t			 len = 0, slen;
 
 	TAILQ_FOREACH(gc, &sc->groupq, entry)
 		len += strlen(gc->name) + 1;
-	q = p = xreallocarray(NULL, len, sizeof(*p));
+	q = p = xmalloc(len);
 
-	tlen = len;
 	TAILQ_FOREACH(gc, &sc->groupq, entry) {
 		slen = strlen(gc->name) + 1;
-		(void)strlcpy(q, gc->name, tlen);
-		tlen -= slen;
+		memcpy(q, gc->name, slen);
 		q += slen;
 	}
 
@@ -469,6 +478,7 @@ xu_ewmh_handle_net_wm_state_msg(struct client_ctx *cc, int action,
     Atom first, Atom second)
 {
 	unsigned int i;
+	int done = 0, modal;
 	struct handlers {
 		Atom atom;
 		int flag;
@@ -495,15 +505,27 @@ xu_ewmh_handle_net_wm_state_msg(struct client_ctx *cc, int action,
 		{ _NET_WM_STATE_SKIP_TASKBAR,
 			CLIENT_SKIP_TASKBAR,
 			client_toggle_skip_taskbar},
+		{ _NET_WM_STATE_ABOVE,
+			CLIENT_ABOVE,
+			client_toggle_above },
+		{ _NET_WM_STATE_MODAL,
+			CLIENT_ABOVE,
+			client_toggle_above },
 		{ _CWM_WM_STATE_FREEZE,
 			CLIENT_FREEZE,
 			client_toggle_freeze },
 	};
 
+	modal = (first == ewmh[_NET_WM_STATE_MODAL] ||
+	    second == ewmh[_NET_WM_STATE_MODAL]);
 	for (i = 0; i < nitems(handlers); i++) {
 		if (first != ewmh[handlers[i].atom] &&
 		    second != ewmh[handlers[i].atom])
 			continue;
+		/* ABOVE and MODAL share a flag; act on it only once. */
+		if (done & handlers[i].flag)
+			continue;
+		done |= handlers[i].flag;
 		switch (action) {
 		case _NET_WM_STATE_ADD:
 			if (!(cc->flags & handlers[i].flag))
@@ -517,6 +539,13 @@ xu_ewmh_handle_net_wm_state_msg(struct client_ctx *cc, int action,
 			handlers[i].toggle(cc);
 		}
 	}
+	if (modal && action != _NET_WM_STATE_REMOVE &&
+	    (cc->flags & CLIENT_ABOVE)) {
+		XChangeProperty(X_Dpy, cc->win, ewmh[_NET_WM_STATE], XA_ATOM,
+		    32, PropModeAppend,
+		    (unsigned char *)&ewmh[_NET_WM_STATE_MODAL], 1);
+		xu_ewmh_set_net_wm_state(cc);
+	}
 }
 
 /* HIDDEN is published by the WM, never applied as a client request. */
@@ -527,6 +556,18 @@ xu_ewmh_restore_net_wm_state(struct client_ctx *cc)
 	int	 i, n, had_hidden = 0;
 
 	atoms = xu_ewmh_get_net_wm_state(cc, &n);
+	/*
+	 * State toggles below rewrite the property.  Establish the layer first
+	 * so they preserve MODAL regardless of its position in the snapshot.
+	 * client_show() or screen_scan() stacks the visible window.
+	 */
+	for (i = 0; i < n; i++) {
+		if (atoms[i] == ewmh[_NET_WM_STATE_ABOVE] ||
+		    atoms[i] == ewmh[_NET_WM_STATE_MODAL]) {
+			cc->flags |= CLIENT_ABOVE;
+			break;
+		}
+	}
 	for (i = 0; i < n; i++) {
 		if (atoms[i] == ewmh[_NET_WM_STATE_STICKY])
 			client_toggle_sticky(cc);
@@ -556,13 +597,15 @@ void
 xu_ewmh_set_net_wm_state(struct client_ctx *cc)
 {
 	Atom	*atoms, *oatoms;
-	int	 n, i, j;
+	int	 n, i, j, modal = 0;
 
 	oatoms = xu_ewmh_get_net_wm_state(cc, &n);
 	if (n < 0)
 		return;
 	atoms = xreallocarray(NULL, (n + _NET_WM_STATES_NITEMS), sizeof(Atom));
 	for (i = j = 0; i < n; i++) {
+		if (oatoms[i] == ewmh[_NET_WM_STATE_MODAL])
+			modal = 1;
 		if (oatoms[i] != ewmh[_NET_WM_STATE_STICKY] &&
 		    oatoms[i] != ewmh[_NET_WM_STATE_MAXIMIZED_VERT] &&
 		    oatoms[i] != ewmh[_NET_WM_STATE_MAXIMIZED_HORZ] &&
@@ -571,6 +614,8 @@ xu_ewmh_set_net_wm_state(struct client_ctx *cc)
 		    oatoms[i] != ewmh[_NET_WM_STATE_DEMANDS_ATTENTION] &&
 		    oatoms[i] != ewmh[_NET_WM_STATE_SKIP_PAGER] &&
 		    oatoms[i] != ewmh[_NET_WM_STATE_SKIP_TASKBAR] &&
+		    oatoms[i] != ewmh[_NET_WM_STATE_ABOVE] &&
+		    oatoms[i] != ewmh[_NET_WM_STATE_MODAL] &&
 		    oatoms[i] != ewmh[_CWM_WM_STATE_FREEZE])
 			atoms[j++] = oatoms[i];
 	}
@@ -593,6 +638,12 @@ xu_ewmh_set_net_wm_state(struct client_ctx *cc)
 		atoms[j++] = ewmh[_NET_WM_STATE_SKIP_PAGER];
 	if (cc->flags & CLIENT_SKIP_TASKBAR)
 		atoms[j++] = ewmh[_NET_WM_STATE_SKIP_TASKBAR];
+	if (cc->flags & CLIENT_ABOVE) {
+		atoms[j++] = ewmh[_NET_WM_STATE_ABOVE];
+		/* Keep the modal hint while the window is still above. */
+		if (modal)
+			atoms[j++] = ewmh[_NET_WM_STATE_MODAL];
+	}
 	/* Ignored windows are frozen implicitly; don't persist it. */
 	if ((cc->flags & CLIENT_FREEZE) && !(cc->flags & CLIENT_IGNORE))
 		atoms[j++] = ewmh[_CWM_WM_STATE_FREEZE];
