@@ -151,9 +151,8 @@ struct client_ctx {
 	Window			 win;
 	Window			 transient_for; /* parent may not be managed yet */
 	Colormap		 colormap;
-	int			 bwidth; /* border width */
-	int			 obwidth; /* original border width */
-	int			 sbwidth; /* border width when not maximized */
+	int			 bwidth; /* current border width */
+	int			 obwidth; /* normal border width chosen by cwm */
 	struct geom		 geom, savegeom, fullgeom;
 	struct {
 		long		 flags;	/* defined hints */
@@ -468,13 +467,10 @@ void			 client_mtf(struct client_ctx *);
 struct client_ctx	*client_next(struct client_ctx *);
 struct client_ctx	*client_prev(struct client_ctx *);
 int			 client_ptr_capture(struct client_ctx *);
-int			 client_ptr_capture_geom(struct client_ctx *,
-			     const struct geom *, int);
 void			 client_ptr_restore(struct client_ctx *, int);
 void			 client_ptr_save(struct client_ctx *);
 void			 client_ptr_warp(struct client_ctx *);
 void			 client_raise(struct client_ctx *);
-unsigned int		 client_refit_axis(struct client_ctx *);
 void			 client_remove(struct client_ctx *);
 void			 client_resize(struct client_ctx *, int);
 int			 client_set_active(struct client_ctx *, Time);

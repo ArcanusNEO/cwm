@@ -37,5 +37,5 @@ bind-key F7 window-movetogroup-2
 EOF
 ./cwm -c "$dir/cwmrc" &
 wm=$!
-./tests/x11
+./tests/x11 "$wm" "$dir/cwmrc"
 kill -0 "$wm"
