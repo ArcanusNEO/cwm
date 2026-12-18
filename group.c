@@ -185,7 +185,8 @@ group_movetogroup(struct client_ctx *cc, int idx)
 		if (gc->num == idx) {
 			if (cc->gc == gc)
 				return;
-			if (gc->num != 0 && group_holds_only_hidden(gc))
+			if (!(cc->flags & CLIENT_STICKY) && gc->num != 0 &&
+			    group_holds_only_hidden(gc))
 				client_hide(cc);
 			group_assign(gc, cc);
 		}

@@ -286,6 +286,7 @@ static void
 group_bindings(void)
 {
 	Window w = window(30, 1);
+	Atom sticky = atom("_NET_WM_STATE_STICKY");
 
 	XMapWindow(dpy, w);
 	settle();
@@ -299,6 +300,18 @@ group_bindings(void)
 	CHECK(XGrabKeyboard(dpy, root, True, GrabModeAsync, GrabModeAsync,
 	    CurrentTime) == GrabSuccess);
 	XUngrabKeyboard(dpy, CurrentTime);
+
+	/* Moving to an empty group must not hide a sticky window. */
+	send(w, state, 1, sticky, None);
+	key(XK_F7, 0);
+	CHECK(item(w, group, 0) == 2 && attrs(w).map_state == IsViewable);
+	send(root, desktop, 2, None, None);
+	settle();
+	CHECK(item(w, state, 0) == sticky && attrs(w).map_state == IsViewable);
+	send(w, state, 0, sticky, None);
+	send(root, desktop, 1, None, None);
+	settle();
+	CHECK(attrs(w).map_state == IsUnmapped);
 	XDestroyWindow(dpy, w);
 	settle();
 }

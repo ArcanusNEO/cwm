@@ -305,7 +305,8 @@ Toggle visibility of all groups.
 .It window-group
 Toggle group membership of current window.
 .It window-movetogroup-[n]
-Hide current window from display and move to group n, where n is 1-9.
+Move the current window to group n, where n is 1-9.
+If the group is empty or hidden, hide the window unless it is sticky.
 .It group-cycle
 Forward cycle through groups.
 .It group-rcycle
@@ -336,7 +337,8 @@ Label current window.
 Freeze current window geometry.
 Manually frozen windows do not participate in tiling.
 .It window-stick
-Stick current window to all groups (same as assigning to nogroup).
+Keep the current window visible across group changes.
+The window retains its group membership.
 .It window-fullscreen
 Full-screen current window (gap + border removed).
 .It window-maximize
