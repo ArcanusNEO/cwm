@@ -68,6 +68,19 @@ item(Window w, Atom prop, int index)
 	return value;
 }
 
+static void
+key(KeySym sym, unsigned int mods)
+{
+	XEvent e = {0};
+
+	e.xkey.type = KeyPress;
+	e.xkey.root = e.xkey.window = root;
+	e.xkey.keycode = XKeysymToKeycode(dpy, sym);
+	e.xkey.state = mods;
+	XSendEvent(dpy, root, False, SubstructureRedirectMask, &e);
+	settle();
+}
+
 static Window
 window(int x, int class)
 {
@@ -80,6 +93,39 @@ window(int x, int class)
 	if (class)
 		XSetClassHint(dpy, w, &ch);
 	return w;
+}
+
+static int
+focused(Window w)
+{
+	Window focus;
+	int revert;
+
+	XGetInputFocus(dpy, &focus, &revert);
+	return focus == w && item(root, active, 0) == w;
+}
+
+static void
+window_menus(void)
+{
+	Window a = window(30, 1), b = window(300, 1);
+
+	XMapWindow(dpy, a);
+	XMapWindow(dpy, b);
+	settle();
+	CHECK(focused(b));
+
+	/* A failed pointer grab must cancel the label menu. */
+	CHECK(XGrabPointer(dpy, b, False, PointerMotionMask, GrabModeAsync,
+	    GrabModeAsync, None, None, CurrentTime) == GrabSuccess);
+	key(XK_n, ControlMask | Mod1Mask);
+	XUngrabPointer(dpy, CurrentTime);
+	settle();
+	CHECK(attrs(root).all_event_masks & SubstructureRedirectMask);
+	CHECK(focused(b));
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
+	settle();
 }
 
 static void
@@ -107,6 +153,7 @@ main(void)
 		usleep(1000);
 	fence = window(0, 0);
 	active = atom("_NET_ACTIVE_WINDOW");
+	window_menus();
 	focus_and_geometry();
 	XCloseDisplay(dpy);
 	puts("X11 checks passed");

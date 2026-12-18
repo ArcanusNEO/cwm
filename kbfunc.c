@@ -788,9 +788,10 @@ kbfunc_client_menu_label(void *ctx, struct cargs *cargs)
 
 	TAILQ_INIT(&menuq);
 
-	/* dummy is set, so this will always return */
 	mi = menu_filter(cc->sc, &menuq, "label", cc->label, mflags,
 	    search_match_text, search_print_text);
+	if (mi == NULL)
+		return;
 
 	if (!mi->abort) {
 		free(cc->label);
