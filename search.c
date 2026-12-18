@@ -164,20 +164,23 @@ match_path_type(struct menu_q *resultq, char *search, int flag)
 	struct menu     *mi;
 	char 		*pattern;
 	glob_t		 g;
-	int		 i;
+	int		 i, ret;
 
 	xasprintf(&pattern, "%s*", search);
-	if (glob(pattern, GLOB_MARK, NULL, &g) != 0)
+	ret = glob(pattern, GLOB_MARK, NULL, &g);
+	free(pattern);
+	if (ret != 0)
 		return;
 	for (i = 0; i < g.gl_pathc; i++) {
 		if ((flag & PATH_EXEC) && access(g.gl_pathv[i], X_OK))
 			continue;
 		mi = xcalloc(1, sizeof(*mi));
+		/* Path matches belong to the result list, not to menuq. */
+		mi->dummy = 1;
 		(void)strlcpy(mi->text, g.gl_pathv[i], sizeof(mi->text));
 		TAILQ_INSERT_TAIL(resultq, mi, resultentry);
 	}
 	globfree(&g);
-	free(pattern);
 }
 
 void

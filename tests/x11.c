@@ -69,15 +69,23 @@ item(Window w, Atom prop, int index)
 }
 
 static void
-key(KeySym sym, unsigned int mods)
+key_press(Window win, KeySym sym, unsigned int mods)
 {
 	XEvent e = {0};
 
 	e.xkey.type = KeyPress;
-	e.xkey.root = e.xkey.window = root;
+	e.xkey.root = root;
+	e.xkey.window = win;
 	e.xkey.keycode = XKeysymToKeycode(dpy, sym);
 	e.xkey.state = mods;
-	XSendEvent(dpy, root, False, SubstructureRedirectMask, &e);
+	XSendEvent(dpy, win, False,
+	    win == root ? SubstructureRedirectMask : KeyPressMask, &e);
+}
+
+static void
+key(KeySym sym, unsigned int mods)
+{
+	key_press(root, sym, mods);
 	settle();
 }
 
@@ -105,11 +113,39 @@ focused(Window w)
 	return focus == w && item(root, active, 0) == w;
 }
 
+static Window
+open_window_menu(Window current)
+{
+	Window menu;
+	int revert;
+
+	key_press(root, XK_slash, Mod1Mask);
+	XGetInputFocus(dpy, &menu, &revert);
+	while (menu == current) {
+		usleep(1000);
+		XGetInputFocus(dpy, &menu, &revert);
+	}
+	return menu;
+}
+
+static void
+search_window(Window current, KeySym clear, unsigned int mods)
+{
+	Window menu = open_window_menu(current);
+
+	key_press(menu, XK_z, 0);
+	if (clear != NoSymbol)
+		key_press(menu, clear, mods);
+	key_press(menu, XK_Return, 0);
+	settle();
+}
+
 static void
 window_menus(void)
 {
-	Window a = window(30, 1), b = window(300, 1);
+	Window a = window(30, 1), b = window(300, 1), menu;
 
+	XStoreName(dpy, a, "zebra");
 	XMapWindow(dpy, a);
 	XMapWindow(dpy, b);
 	settle();
@@ -123,6 +159,33 @@ window_menus(void)
 	settle();
 	CHECK(attrs(root).all_event_masks & SubstructureRedirectMask);
 	CHECK(focused(b));
+
+	/* Clearing the last character must discard the previous match. */
+	search_window(b, XK_u, ControlMask);
+	CHECK(focused(b));
+	search_window(b, XK_BackSpace, 0);
+	CHECK(focused(b));
+
+	/* List mode must not offer unrelated entries when "zz" has no match. */
+	menu = open_window_menu(b);
+	key_press(menu, XK_a, ControlMask);
+	key_press(menu, XK_z, 0);
+	key_press(menu, XK_z, 0);
+	key_press(menu, XK_Down, 0);
+	key_press(menu, XK_Return, 0);
+	settle();
+	CHECK(focused(b));
+	search_window(b, NoSymbol, 0);
+	CHECK(focused(a));
+
+	/* With an empty query Ctrl+A still lists both windows. */
+	menu = open_window_menu(a);
+	key_press(menu, XK_a, ControlMask);
+	key_press(menu, XK_Down, 0);
+	key_press(menu, XK_Return, 0);
+	settle();
+	CHECK(focused(b));
+
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, b);
 	settle();

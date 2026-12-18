@@ -78,6 +78,7 @@ static void 		 menu_draw_entry(struct menu_ctx *, struct menu_q *,
 static int		 menu_calc_entry(struct menu_ctx *, int, int);
 static struct menu	*menu_complete_path(struct menu_ctx *);
 static int		 menu_keycode(XKeyEvent *, enum ctltype *, char *);
+static void		 menu_clear_results(struct menu_q *, struct menu *);
 
 struct menu *
 menu_filter(struct screen_ctx *sc, struct menu_q *menuq, const char *prompt,
@@ -167,6 +168,7 @@ menu_filter(struct screen_ctx *sc, struct menu_q *menuq, const char *prompt,
 		}
 	}
 out:
+	menu_clear_results(&resultq, mi);
 	if ((mc.flags & CWM_MENU_DUMMY) == 0 && mi->dummy) {
 	       	/* no mouse based match */
 		free(mi);
@@ -324,6 +326,7 @@ menu_handle_key(XEvent *e, struct menu_ctx *mc, struct menu_q *menuq,
 	}
 
 	if (mc->changed) {
+		menu_clear_results(resultq, NULL);
 		if (mc->searchstr[0] != '\0')
 			(*mc->match)(menuq, resultq, mc->searchstr);
 	} else if (!mc->list && mc->listing) {
@@ -344,8 +347,8 @@ menu_draw(struct menu_ctx *mc, struct menu_q *menuq, struct menu_q *resultq)
 	XGlyphInfo		 extents;
 
 	if (mc->list) {
-		if (TAILQ_EMPTY(resultq)) {
-			/* Copy them all over. */
+		if (mc->searchstr[0] == '\0' && TAILQ_EMPTY(resultq)) {
+			/* An unmatched query must not select an unrelated entry. */
 			TAILQ_FOREACH(mi, menuq, entry)
 				TAILQ_INSERT_TAIL(resultq, mi, resultentry);
 
@@ -620,4 +623,16 @@ menuq_clear(struct menu_q *mq)
 		TAILQ_REMOVE(mq, mi, entry);
 		free(mi);
 	}
+}
+
+static void
+menu_clear_results(struct menu_q *resultq, struct menu *keep)
+{
+	struct menu	*mi, *next;
+
+	TAILQ_FOREACH_SAFE(mi, resultq, resultentry, next) {
+		if (mi->dummy && mi != keep)
+			free(mi);
+	}
+	TAILQ_INIT(resultq);
 }
