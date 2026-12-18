@@ -521,8 +521,10 @@ static void
 screens(void)
 {
 	Window a = window(30, 1), other = RootWindow(dpy, 1), b, focus;
+	Atom count = atom("_NET_NUMBER_OF_DESKTOPS");
 	int revert;
 
+	CHECK(item(root, count, 0) == 10 && item(other, count, 0) == 10);
 	b = XCreateSimpleWindow(dpy, other, 0, 0, 150, 100, 0, 0, 0);
 	XMapWindow(dpy, a);
 	settle();
