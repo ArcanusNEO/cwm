@@ -340,6 +340,26 @@ xu_ewmh_net_current_desktop(struct screen_ctx *sc)
 	    XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&num, 1);
 }
 
+/* Read the previous selection before group initialization publishes it. */
+int
+xu_ewmh_get_net_current_desktop(struct screen_ctx *sc)
+{
+	Atom		 type;
+	unsigned char	*data;
+	unsigned long	 n, left;
+	int		 format;
+	long		 num = 1;
+
+	if (XGetWindowProperty(X_Dpy, sc->rootwin, ewmh[_NET_CURRENT_DESKTOP],
+	    0, 1, False, XA_CARDINAL, &type, &format, &n, &left,
+	    &data) != Success)
+		return 1;
+	if (type == XA_CARDINAL && format == 32 && n == 1 && left == 0)
+		num = *(long *)data;
+	XFree(data);
+	return (num >= 0 && num < Conf.ngroups) ? num : 1;
+}
+
 void
 xu_ewmh_net_desktop_names(struct screen_ctx *sc)
 {

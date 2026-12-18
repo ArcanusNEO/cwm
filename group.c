@@ -149,7 +149,7 @@ group_restack(struct group_ctx *gc)
 }
 
 void
-group_init(struct screen_ctx *sc, int num, const char *name)
+group_init(struct screen_ctx *sc, int num, const char *name, int active)
 {
 	struct group_ctx	*gc;
 
@@ -159,7 +159,7 @@ group_init(struct screen_ctx *sc, int num, const char *name)
 	gc->num = num;
 	TAILQ_INSERT_TAIL(&sc->groupq, gc, entry);
 
-	if (num == 1)
+	if (num == active)
 		group_set_active(gc);
 }
 

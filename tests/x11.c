@@ -165,6 +165,41 @@ restart_binding(void)
 }
 
 static void
+restart_group(void)
+{
+	Window a = window(30, 1), b = window(300, 1), other = RootWindow(dpy, 1);
+	unsigned long invalid = 10;
+
+	XMapWindow(dpy, a);
+	settle();
+	key(XK_F6, 0);
+	CHECK(item(a, group, 0) == 1);
+	send(root, desktop, 3, None, None);
+	XMapWindow(dpy, b);
+	settle();
+	key(XK_F6, 0);
+	CHECK(item(b, group, 0) == 3 && attrs(a).map_state == IsUnmapped);
+
+	/* Each screen restores its own group, without changing visibility. */
+	XChangeProperty(dpy, other, desktop, XA_CARDINAL, 32, PropModeReplace,
+	    (unsigned char *)&invalid, 1);
+	restart_binding();
+	CHECK(item(root, desktop, 0) == 3 && item(other, desktop, 0) == 1);
+	CHECK(attrs(a).map_state == IsUnmapped && attrs(b).map_state == IsViewable);
+	/* The default group must not become a spurious history entry. */
+	key(XK_F5, 0);
+	CHECK(item(root, desktop, 0) == 3);
+	send(root, desktop, 2, None, None);
+	key(XK_F5, 0);
+	CHECK(item(root, desktop, 0) == 3 && attrs(b).map_state == IsViewable);
+
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
+	send(root, desktop, 1, None, None);
+	settle();
+}
+
+static void
 restart_focus(void)
 {
 	Window a = window(30, 1), panel = window(350, 1);
@@ -654,8 +689,10 @@ static void
 screens(void)
 {
 	Window a = window(30, 1), other = RootWindow(dpy, 1), b, focus;
+	Atom count = atom("_NET_NUMBER_OF_DESKTOPS");
 	int revert;
 
+	CHECK(item(root, count, 0) == 10 && item(other, count, 0) == 10);
 	b = XCreateSimpleWindow(dpy, other, 0, 0, 150, 100, 0, 0, 0);
 	XMapWindow(dpy, a);
 	settle();
@@ -810,6 +847,7 @@ main(void)
 	screens();
 	stacking();
 	restart_hidden_stack();
+	restart_group();
 	restart_focus();
 	maximize_after_move();
 	oversized_placement();

@@ -292,7 +292,7 @@ conf_init(struct conf *c)
 	c->htile = 50;
 	c->vtile = 50;
 	c->snapdist = 0;
-	c->ngroups = 0;
+	c->ngroups = nitems(group_binds);
 	c->nameqlen = 5;
 
 	TAILQ_INIT(&c->ignoreq);
@@ -519,11 +519,10 @@ void
 conf_group(struct screen_ctx *sc)
 {
 	unsigned int	 i;
+	int		 active = xu_ewmh_get_net_current_desktop(sc);
 
-	for (i = 0; i < nitems(group_binds); i++) {
-		group_init(sc, group_binds[i].num, group_binds[i].name);
-		Conf.ngroups++;
-	}
+	for (i = 0; i < nitems(group_binds); i++)
+		group_init(sc, group_binds[i].num, group_binds[i].name, active);
 }
 
 static const char *
