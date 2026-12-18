@@ -62,8 +62,8 @@ screen_init(int which)
 	/* The previous WM's active window may have no replacement on scan. */
 	xu_ewmh_net_active_window(sc, None);
 
+	sc->group_active = NULL;
 	conf_group(sc);
-	sc->group_last = sc->group_active;
 	screen_update_geometry(sc);
 
 	xu_ewmh_net_desktop_names(sc);

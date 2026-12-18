@@ -454,6 +454,43 @@ move_to_active_group(void)
 }
 
 static void
+group_history(void)
+{
+	Window w = window(30, 1);
+	unsigned long three = 3;
+
+	send(root, desktop, 1, None, None);
+	send(root, desktop, 2, None, None);
+	send(root, desktop, 2, None, None);
+	key(XK_F5, 0);
+	CHECK(item(root, desktop, 0) == 1);
+	key(XK_F5, 0);
+	CHECK(item(root, desktop, 0) == 2);
+
+	XChangeProperty(dpy, w, group, XA_CARDINAL, 32, PropModeReplace,
+	    (unsigned char *)&three, 1);
+	XMapWindow(dpy, w);
+	key(XK_Right, Mod1Mask);
+	CHECK(item(root, desktop, 0) == 3);
+	key(XK_F5, 0);
+	CHECK(item(root, desktop, 0) == 2 && attrs(w).map_state == IsUnmapped);
+	key(XK_3, ControlMask | Mod1Mask);
+	CHECK(item(root, desktop, 0) == 3 && attrs(w).map_state == IsViewable);
+	key(XK_F5, 0);
+	CHECK(item(root, desktop, 0) == 2);
+
+	/* Showing all groups must not record intermediate groups as active. */
+	key(XK_a, ControlMask | Mod1Mask);
+	key(XK_a, ControlMask | Mod1Mask);
+	CHECK(item(root, desktop, 0) == 9);
+	key(XK_F5, 0);
+	CHECK(item(root, desktop, 0) == 2);
+	XDestroyWindow(dpy, w);
+	send(root, desktop, 1, None, None);
+	settle();
+}
+
+static void
 interactive_geometry(void)
 {
 	Window a = window(100, 1);
@@ -735,6 +772,7 @@ main(void)
 	window_menus();
 	group_bindings();
 	move_to_active_group();
+	group_history();
 	interactive_geometry();
 	focus_and_geometry();
 	no_input();
