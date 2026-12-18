@@ -408,6 +408,25 @@ kbfunc_client_vtile(void *ctx, struct cargs *cargs)
 	client_vtile(ctx);
 }
 
+static int
+kbfunc_grab_keyboard(Window win, unsigned int mods)
+{
+	XkbStateRec	state;
+
+	mods &= ~ShiftMask;
+	if (!mods || XGrabKeyboard(X_Dpy, win, True, GrabModeAsync,
+	    GrabModeAsync, CurrentTime) != GrabSuccess)
+		return 0;
+
+	/* A release before the grab may have gone to the old focus. */
+	if (XkbGetState(X_Dpy, XkbUseCoreKbd, &state) == Success &&
+	    (state.base_mods & mods) == mods)
+		return 1;
+
+	XUngrabKeyboard(X_Dpy, CurrentTime);
+	return 0;
+}
+
 void
 kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 {
@@ -451,13 +470,11 @@ kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 		}
 	}
 
-	/* For X apps that ignore/steal events. */
 	if (cargs->xev == CWM_XEV_KEY)
-		XGrabKeyboard(X_Dpy, sc->rootwin, True,
-		    GrabModeAsync, GrabModeAsync, CurrentTime);
+		sc->cycling = kbfunc_grab_keyboard(sc->rootwin, cargs->modmask);
+	else
+		sc->cycling = (cargs->modmask & ~ShiftMask) != 0;
 
-	/* Reset when cycling mod is released. XXX I hate this hack */
-	sc->cycling = 1;
 	client_ptr_save(oldcc);
 	client_raise(prevcc);
 	client_raise(newcc);
@@ -481,13 +498,12 @@ void
 kbfunc_client_toggle_group(void *ctx, struct cargs *cargs)
 {
 	struct client_ctx	*cc = ctx;
+	int			 highlight;
 
-	/* For X apps that ignore/steal events. */
-	if (cargs->xev == CWM_XEV_KEY)
-		XGrabKeyboard(X_Dpy, cc->win, True,
-		    GrabModeAsync, GrabModeAsync, CurrentTime);
+	highlight = cargs->xev == CWM_XEV_BTN ||
+	    kbfunc_grab_keyboard(cc->win, cargs->modmask);
 
-	group_toggle_membership(cc);
+	group_toggle_membership(cc, highlight);
 }
 
 void
