@@ -106,6 +106,7 @@ client_init(Window win, struct screen_ctx *sc)
 	cc->sbwidth = cc->bwidth;
 	cc->ptr.x = cc->geom.w / 2;
 	cc->ptr.y = cc->geom.h / 2;
+	cc->ptr_anchor = (struct geom){0};
 
 	if (wattr.map_state != IsViewable) {
 		client_placement(cc);
@@ -424,11 +425,20 @@ client_toggle_above(struct client_ctx *cc)
 	xu_ewmh_set_net_wm_state(cc);
 }
 
+static void
+client_resize_state(struct client_ctx *cc, int follow)
+{
+	client_resize(cc, 0);
+	xu_ewmh_set_net_wm_state(cc);
+	client_ptr_restore(cc, follow);
+}
+
 void
 client_toggle_fullscreen(struct client_ctx *cc)
 {
 	struct screen_ctx	*sc = cc->sc;
 	struct geom		 area;
+	int			 follow;
 
 	if (cc->flags & CLIENT_IGNORE)
 		return;
@@ -437,6 +447,7 @@ client_toggle_fullscreen(struct client_ctx *cc)
 	    !(cc->flags & CLIENT_FULLSCREEN))
 		return;
 
+	follow = client_ptr_capture(cc);
 	if (cc->flags & CLIENT_FULLSCREEN) {
 		if ((cc->flags & CLIENT_MAXFLAGS) != CLIENT_MAXIMIZED)
 			cc->bwidth = cc->sbwidth;
@@ -457,9 +468,7 @@ client_toggle_fullscreen(struct client_ctx *cc)
 	cc->flags |= (CLIENT_FULLSCREEN | CLIENT_FREEZE);
 
 resize:
-	client_resize(cc, 0);
-	xu_ewmh_set_net_wm_state(cc);
-	client_ptr_inbound(cc, 1);
+	client_resize_state(cc, follow);
 }
 
 void
@@ -467,6 +476,7 @@ client_toggle_maximize(struct client_ctx *cc)
 {
 	struct screen_ctx	*sc = cc->sc;
 	struct geom		 area;
+	int			 follow;
 
 	if (cc->flags & CLIENT_IGNORE)
 		return;
@@ -474,6 +484,7 @@ client_toggle_maximize(struct client_ctx *cc)
 	if (cc->flags & CLIENT_FREEZE)
 		return;
 
+	follow = client_ptr_capture(cc);
 	if ((cc->flags & CLIENT_MAXFLAGS) == CLIENT_MAXIMIZED) {
 		cc->bwidth = cc->sbwidth;
 		cc->geom = cc->savegeom;
@@ -503,9 +514,7 @@ client_toggle_maximize(struct client_ctx *cc)
 	cc->flags |= CLIENT_MAXIMIZED;
 
 resize:
-	client_resize(cc, 0);
-	xu_ewmh_set_net_wm_state(cc);
-	client_ptr_inbound(cc, 1);
+	client_resize_state(cc, follow);
 }
 
 void
@@ -513,6 +522,7 @@ client_toggle_vmaximize(struct client_ctx *cc)
 {
 	struct screen_ctx	*sc = cc->sc;
 	struct geom		 area;
+	int			 follow;
 
 	if (cc->flags & CLIENT_IGNORE)
 		return;
@@ -520,6 +530,7 @@ client_toggle_vmaximize(struct client_ctx *cc)
 	if (cc->flags & CLIENT_FREEZE)
 		return;
 
+	follow = client_ptr_capture(cc);
 	area = screen_area(sc,
 	    cc->geom.x + cc->geom.w / 2,
 	    cc->geom.y + cc->geom.h / 2, 1);
@@ -549,9 +560,7 @@ client_toggle_vmaximize(struct client_ctx *cc)
 	cc->flags |= CLIENT_VMAXIMIZED;
 
 resize:
-	client_resize(cc, 0);
-	xu_ewmh_set_net_wm_state(cc);
-	client_ptr_inbound(cc, 1);
+	client_resize_state(cc, follow);
 }
 
 void
@@ -559,6 +568,7 @@ client_toggle_hmaximize(struct client_ctx *cc)
 {
 	struct screen_ctx	*sc = cc->sc;
 	struct geom		 area;
+	int			 follow;
 
 	if (cc->flags & CLIENT_IGNORE)
 		return;
@@ -566,6 +576,7 @@ client_toggle_hmaximize(struct client_ctx *cc)
 	if (cc->flags & CLIENT_FREEZE)
 		return;
 
+	follow = client_ptr_capture(cc);
 	area = screen_area(sc,
 	    cc->geom.x + cc->geom.w / 2,
 	    cc->geom.y + cc->geom.h / 2, 1);
@@ -595,9 +606,7 @@ client_toggle_hmaximize(struct client_ctx *cc)
 	cc->flags |= CLIENT_HMAXIMIZED;
 
 resize:
-	client_resize(cc, 0);
-	xu_ewmh_set_net_wm_state(cc);
-	client_ptr_inbound(cc, 1);
+	client_resize_state(cc, follow);
 }
 
 void
@@ -923,22 +932,73 @@ client_config(struct client_ctx *cc)
 	XSendEvent(X_Dpy, cc->win, False, StructureNotifyMask, (XEvent *)&cn);
 }
 
-void
-client_ptr_inbound(struct client_ctx *cc, int getpos)
+/* Project a signed content offset, clipping only the final screen position. */
+static int
+client_ptr_project(int pos, int oldsize, int size, int origin, int limit)
 {
-	if (getpos)
-		xu_ptr_get(cc->win, &cc->ptr.x, &cc->ptr.y);
+	long long	 scaled;
 
-	if (cc->ptr.x < 0)
-		cc->ptr.x = 0;
-	else if (cc->ptr.x > cc->geom.w - 1)
-		cc->ptr.x = cc->geom.w - 1;
-	if (cc->ptr.y < 0)
-		cc->ptr.y = 0;
-	else if (cc->ptr.y > cc->geom.h - 1)
-		cc->ptr.y = cc->geom.h - 1;
+	scaled = (long long)pos * size;
+	scaled = (scaled + (pos < 0 ? -oldsize : oldsize) / 2) / oldsize;
+	/* Rounding an interior point must not put it on the far border. */
+	if (pos >= 0 && pos < oldsize)
+		scaled = MIN(scaled, size - 1);
+	return MAX(0, MIN(origin + scaled, limit - 1));
+}
 
-	client_ptr_warp(cc);
+int
+client_ptr_capture(struct client_ctx *cc)
+{
+	struct screen_ctx	*sc = cc->sc;
+	struct geom		*a = &cc->ptr_anchor;
+	Window			 root, win;
+	unsigned int		 mask;
+	int			 rx, ry, x, y, left, top;
+
+	/* Focus, not the window under the pointer, owns the anchor. */
+	if (!(cc->flags & CLIENT_ACTIVE) ||
+	    (cc->flags & (CLIENT_HIDDEN | CLIENT_IGNORE)) ||
+	    cc->geom.w < 1 || cc->geom.h < 1 ||
+	    !XQueryPointer(X_Dpy, sc->rootwin, &root, &win, &rx, &ry,
+	    &x, &y, &mask))
+		return 0;
+
+	/* Retain the fraction across rounding and temporary screen clipping. */
+	left = cc->geom.x + cc->bwidth;
+	top = cc->geom.y + cc->bwidth;
+	if (!a->w || client_ptr_project(a->x, a->w, cc->geom.w, left,
+	    sc->view.w) != x) {
+		a->x = x - left;
+		a->w = cc->geom.w;
+	}
+	if (!a->h || client_ptr_project(a->y, a->h, cc->geom.h, top,
+	    sc->view.h) != y) {
+		a->y = y - top;
+		a->h = cc->geom.h;
+	}
+	return 1;
+}
+
+void
+client_ptr_restore(struct client_ctx *cc, int follow)
+{
+	struct screen_ctx	*sc = cc->sc;
+	const struct geom	*a = &cc->ptr_anchor;
+	int			 x, y;
+
+	if (follow && cc->geom.w > 0 && cc->geom.h > 0) {
+		x = client_ptr_project(a->x, a->w, cc->geom.w,
+		    cc->geom.x + cc->bwidth, sc->view.w);
+		y = client_ptr_project(a->y, a->h, cc->geom.h,
+		    cc->geom.y + cc->bwidth, sc->view.h);
+		xu_ptr_set(sc->rootwin, x, y);
+	}
+
+	/* Suppress crossings only when following the focused client. */
+	if (follow) {
+		sc->focus_serial = XNextRequest(X_Dpy);
+		XNoOp(X_Dpy);
+	}
 }
 
 void
@@ -1515,11 +1575,12 @@ client_tile(struct client_ctx *cc, int vertical)
 		struct client_ctx	*cc;
 		struct geom		 geom;
 	}			*tiles;
-	struct client_ctx	*ci;
+	struct client_ctx	*ci, *active;
 	struct screen_ctx	*sc = cc->sc;
 	struct region_ctx	*region;
 	struct geom		 area, master, peer;
 	int			 i, n = 0, pct, size, step, border;
+	int			 follow;
 
 	if (!client_tileable(cc))
 		return;
@@ -1583,15 +1644,18 @@ client_tile(struct client_ctx *cc, int vertical)
 		if (2LL * ci->sbwidth >= MIN(peer.w, peer.h))
 			goto out;
 	}
+	active = client_current(sc);
+	follow = active && (active == cc || client_tile_member(active, cc, region))
+	    && client_ptr_capture(active);
 	for (i = 0; i <= n; i++) {
 		ci = tiles[i].cc;
 		ci->geom = tiles[i].geom;
 		ci->geom.w -= 2 * ci->sbwidth;
 		ci->geom.h -= 2 * ci->sbwidth;
 		client_resize(ci, 1);
-		if (ci == cc)
-			client_ptr_warp(cc);
 	}
+	if (active)
+		client_ptr_restore(active, follow);
 out:
 	free(tiles);
 }

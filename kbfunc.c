@@ -115,13 +115,14 @@ kbfunc_client_move_kb(void *ctx, struct cargs *cargs)
 {
 	struct client_ctx	*cc = ctx;
 	struct screen_ctx	*sc = cc->sc;
-	int			 mx = 0, my = 0;
+	int			 mx = 0, my = 0, follow;
 
 	if (cc->flags & CLIENT_FREEZE)
 		return;
 
 	kbfunc_amount(cargs->flag, Conf.mamount, &mx, &my);
 
+	follow = client_ptr_capture(cc);
 	cc->geom.x += mx;
 	if (cc->geom.x < -(cc->geom.w + cc->bwidth - 1))
 		cc->geom.x = -(cc->geom.w + cc->bwidth - 1);
@@ -135,33 +136,31 @@ kbfunc_client_move_kb(void *ctx, struct cargs *cargs)
 
 	/* Keyboard moves are discrete steps; only the mouse drag snaps. */
 	client_move(cc);
-	client_ptr_inbound(cc, 1);
-	sc->focus_serial = XNextRequest(X_Dpy);
-	XSync(X_Dpy, False);
+	client_ptr_restore(cc, follow);
 }
 
 static void
 kbfunc_client_move_mb(void *ctx, struct cargs *cargs)
 {
-	struct client_ctx	*cc = ctx;
+	struct screen_ctx	*sc = ((struct client_ctx *)ctx)->sc;
+	struct client_ctx	*cc = client_current(sc);
 	XEvent			 ev;
 	Time			 ltime = 0;
-	struct screen_ctx	*sc = cc->sc;
 	struct geom		 area;
-	int			 move = 1;
+	int			 move = 1, x, y;
 
-	client_raise(cc);
-
-	if (cc->flags & CLIENT_FREEZE)
+	/* The passive grab may belong to a window covering the selection. */
+	if (!cc || (cc->flags & CLIENT_FREEZE) || !client_ptr_capture(cc))
 		return;
 
-	client_ptr_inbound(cc, 1);
+	xu_ptr_get(cc->win, &x, &y);
 
 	if (XGrabPointer(X_Dpy, sc->rootwin, False, MOUSEMASK,
 	    GrabModeAsync, GrabModeAsync, None, Conf.cursor[CF_MOVE],
 	    CurrentTime) != GrabSuccess)
 		return;
 
+	client_raise(cc);
 	screen_prop_win_create(sc, cc->win);
 	screen_prop_win_draw(sc, "%+5d%+5d", cc->geom.x, cc->geom.y);
 	while (move) {
@@ -173,8 +172,8 @@ kbfunc_client_move_mb(void *ctx, struct cargs *cargs)
 				continue;
 			ltime = ev.xmotion.time;
 
-			cc->geom.x = ev.xmotion.x_root - cc->ptr.x - cc->bwidth;
-			cc->geom.y = ev.xmotion.y_root - cc->ptr.y - cc->bwidth;
+			cc->geom.x = ev.xmotion.x_root - x - cc->bwidth;
+			cc->geom.y = ev.xmotion.y_root - y - cc->bwidth;
 
 			area = screen_area(sc,
 			    cc->geom.x + cc->geom.w / 2,
@@ -198,6 +197,7 @@ kbfunc_client_move_mb(void *ctx, struct cargs *cargs)
 		client_move(cc);
 	screen_prop_win_destroy(sc);
 	XUngrabPointer(X_Dpy, CurrentTime);
+	client_ptr_restore(cc, 1);
 }
 
 static int
@@ -211,7 +211,7 @@ static void
 kbfunc_client_resize_kb(void *ctx, struct cargs *cargs)
 {
 	struct client_ctx	*cc = ctx;
-	int			 mx = 0, my = 0;
+	int			 mx = 0, my = 0, follow;
 	int			 amt = 1;
 	int			 inset = 0;
 	long long		 w, h;
@@ -224,6 +224,7 @@ kbfunc_client_resize_kb(void *ctx, struct cargs *cargs)
 
 	kbfunc_amount(cargs->flag, amt, &mx, &my);
 
+	follow = client_ptr_capture(cc);
 	/* Keep the outer size as a full maximize's border returns. */
 	if ((cc->flags & CLIENT_MAXFLAGS) == CLIENT_MAXIMIZED)
 		inset = 2 * (cc->sbwidth - cc->bwidth);
@@ -242,22 +243,20 @@ kbfunc_client_resize_kb(void *ctx, struct cargs *cargs)
 		cc->geom.y = -(cc->geom.h + cc->bwidth - 1);
 
 	client_resize(cc, 1);
-	client_ptr_inbound(cc, 1);
-	cc->sc->focus_serial = XNextRequest(X_Dpy);
-	XSync(X_Dpy, False);
+	client_ptr_restore(cc, follow);
 }
 
 static void
 kbfunc_client_resize_mb(void *ctx, struct cargs *cargs)
 {
-	struct client_ctx	*cc = ctx;
+	struct screen_ctx	*sc = ((struct client_ctx *)ctx)->sc;
+	struct client_ctx	*cc = client_current(sc);
 	XEvent			 ev;
 	Time			 ltime = 0;
-	struct screen_ctx	*sc = cc->sc;
 	int			 resize = 1;
 	int			 shrink = 0;
 
-	if (cc->flags & CLIENT_FREEZE)
+	if (!cc || (cc->flags & CLIENT_FREEZE) || !client_ptr_capture(cc))
 		return;
 
 	/* Start on the border that client_resize(cc, 1) restores. */
@@ -265,14 +264,15 @@ kbfunc_client_resize_mb(void *ctx, struct cargs *cargs)
 		shrink = cc->sbwidth - cc->bwidth;
 
 	client_raise(cc);
-	client_ptr_save(cc);
 
 	xu_ptr_set(cc->win, cc->geom.w - shrink, cc->geom.h - shrink);
 
 	if (XGrabPointer(X_Dpy, sc->rootwin, False, MOUSEMASK,
 	    GrabModeAsync, GrabModeAsync, None, Conf.cursor[CF_RESIZE],
-	    CurrentTime) != GrabSuccess)
+	    CurrentTime) != GrabSuccess) {
+		client_ptr_restore(cc, 1);
 		return;
+	}
 
 	screen_prop_win_create(sc, cc->win);
 	screen_prop_win_draw(sc, "%4d x %-4d", cc->dim.w, cc->dim.h);
@@ -305,9 +305,7 @@ kbfunc_client_resize_mb(void *ctx, struct cargs *cargs)
 		client_resize(cc, 1);
 	screen_prop_win_destroy(sc);
 	XUngrabPointer(X_Dpy, CurrentTime);
-
-	/* Make sure the pointer stays within the window. */
-	client_ptr_inbound(cc, 0);
+	client_ptr_restore(cc, 1);
 }
 
 void
@@ -316,7 +314,7 @@ kbfunc_client_snap(void *ctx, struct cargs *cargs)
 	struct client_ctx	*cc = ctx;
 	struct screen_ctx	*sc = cc->sc;
 	struct geom		 area;
-	int			 flags;
+	int			 flags, follow;
 
 	if (cc->flags & (CLIENT_IGNORE | CLIENT_FREEZE))
 		return;
@@ -325,6 +323,7 @@ kbfunc_client_snap(void *ctx, struct cargs *cargs)
 	    cc->geom.x + cc->geom.w / 2,
 	    cc->geom.y + cc->geom.h / 2, 1);
 
+	follow = client_ptr_capture(cc);
 	flags = cargs->flag;
 	while (flags) {
 		if (flags & CWM_UP) {
@@ -354,7 +353,7 @@ kbfunc_client_snap(void *ctx, struct cargs *cargs)
 		}
 	}
 	client_move(cc);
-	client_ptr_inbound(cc, 1);
+	client_ptr_restore(cc, follow);
 }
 
 void

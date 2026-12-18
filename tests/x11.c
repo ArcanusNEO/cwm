@@ -408,6 +408,44 @@ group_history(void)
 }
 
 static void
+pointer_geometry(void)
+{
+	Window a = window(30, 1);
+	unsigned int cm = ControlMask | Mod1Mask;
+	int i;
+
+	XMapWindow(dpy, a);
+	settle();
+	/* Start at 1/5, 3/4 of the content, away from the center. */
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 30, 75);
+	key(XK_l, Mod1Mask);
+	CHECK(attrs(a).x == 31 && pointer_at(a, 30, 75));
+	key(XK_F2, 0);
+	CHECK(attrs(a).x > 300 && pointer_at(a, 30, 75));
+
+	/* Rounding each one-pixel step independently would leave x at 30. */
+	for (i = 0; i < 10; i++)
+		key(XK_l, cm);
+	CHECK(attrs(a).width == 160 && pointer_at(a, 32, 75));
+	for (i = 0; i < 10; i++)
+		key(XK_h, cm);
+	CHECK(attrs(a).width == 150 && pointer_at(a, 30, 75));
+
+	key(XK_equal, cm);
+	CHECK(attrs(a).height == 594 && pointer_at(a, 30, 446));
+	key(XK_equal, cm | ShiftMask);
+	CHECK(attrs(a).border_width == 0 && pointer_at(a, 160, 450));
+	key(XK_m, cm);
+	CHECK(attrs(a).border_width == 3 && pointer_at(a, 30, 75));
+	key(XK_f, cm);
+	CHECK(pointer_at(a, 160, 450));
+	key(XK_f, cm);
+	CHECK(pointer_at(a, 30, 75));
+	XDestroyWindow(dpy, a);
+	settle();
+}
+
+static void
 interactive_geometry(void)
 {
 	Window a = window(100, 1);
@@ -470,6 +508,27 @@ resize_state(void)
 	key(XK_k, cm);
 	CHECK(item(a, state, 0) == above && item(a, state, 1) == None);
 	XDestroyWindow(dpy, a);
+	settle();
+}
+
+static void
+pointer_outside(void)
+{
+	Window b = window(20, 1), a = window(200, 1);
+
+	XMapWindow(dpy, b);
+	XMapWindow(dpy, a);
+	settle();
+	/* Start on the desktop, cross into b, then continue moving a. */
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, -23, 50);
+	settle();
+	CHECK(focused(a) && pointer_at(root, 180, 93));
+	key(XK_h, Mod1Mask | ShiftMask);
+	CHECK(focused(a) && pointer_at(b, 147, 50));
+	key(XK_h, Mod1Mask);
+	CHECK(attrs(a).x == 189 && focused(a) && pointer_at(a, -23, 50));
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
 	settle();
 }
 
@@ -761,8 +820,10 @@ main(void)
 	window_menus();
 	group_bindings();
 	group_history();
+	pointer_geometry();
 	interactive_geometry();
 	resize_state();
+	pointer_outside();
 	focus_and_geometry();
 	no_input();
 	screens();

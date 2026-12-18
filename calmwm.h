@@ -172,6 +172,7 @@ struct client_ctx {
 		int		 x;	/* x position */
 		int		 y;	/* y position */
 	} ptr;
+	struct geom		 ptr_anchor; /* signed offset and original size */
 	struct {
 		int		 h;	/* height */
 		int		 w;	/* width */
@@ -241,7 +242,7 @@ struct screen_ctx {
 	Window			 rootwin;
 	int			 cycling;
 	Window			 pointer_client; /* may differ from the active client */
-	unsigned long		 focus_serial; /* first request after selection */
+	unsigned long		 focus_serial; /* first request after selection or warp */
 	int			 hideall;
 	int			 snapdist;
 	struct geom		 view; /* viewable area */
@@ -465,7 +466,8 @@ void			 client_move(struct client_ctx *);
 void			 client_mtf(struct client_ctx *);
 struct client_ctx	*client_next(struct client_ctx *);
 struct client_ctx	*client_prev(struct client_ctx *);
-void			 client_ptr_inbound(struct client_ctx *, int);
+int			 client_ptr_capture(struct client_ctx *);
+void			 client_ptr_restore(struct client_ctx *, int);
 void			 client_ptr_save(struct client_ctx *);
 void			 client_ptr_warp(struct client_ctx *);
 void			 client_raise(struct client_ctx *);

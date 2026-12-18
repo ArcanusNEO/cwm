@@ -283,7 +283,7 @@ void
 screen_assert_clients_within(struct screen_ctx *sc)
 {
 	struct client_ctx	*cc;
-	int			 top, left, right, bottom;
+	int			 top, left, right, bottom, follow;
 
 	TAILQ_FOREACH(cc, &sc->clientq, entry) {
 		if (cc->sc != sc || (cc->flags & CLIENT_IGNORE))
@@ -294,9 +294,11 @@ screen_assert_clients_within(struct screen_ctx *sc)
 		bottom = cc->geom.y + cc->geom.h + (cc->bwidth * 2) - 1;
 		if ((top >= sc->view.h || left >= sc->view.w) ||
 		    (bottom < 0 || right < 0)) {
+			follow = client_ptr_capture(cc);
 			cc->geom.x = sc->gap.left;
 			cc->geom.y = sc->gap.top;
 			client_move(cc);
+			client_ptr_restore(cc, follow);
 		}
 	}
 }
