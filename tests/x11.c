@@ -286,6 +286,9 @@ border_policy(void)
 	settle();
 	CHECK(attrs(p).border_width == 0);
 	CHECK(attrs(p).x == 650 && attrs(p).y == 500);
+	XResizeWindow(dpy, p, 130, 80);
+	settle();
+	CHECK(attrs(p).width == 130 && attrs(p).height == 80);
 	XDestroyWindow(dpy, p);
 	XDestroyWindow(dpy, m);
 	XDestroyWindow(dpy, a);
@@ -492,6 +495,95 @@ maximize_after_move(void)
 	key(XK_m, cm);
 	CHECK(attrs(w).x == 50 && attrs(w).y == 40);
 	XDestroyWindow(dpy, w);
+	settle();
+}
+
+static void
+fullscreen_configure(void)
+{
+	Window a = window(30, 1), b = window(350, 1);
+	Atom full = atom("_NET_WM_STATE_FULLSCREEN");
+	XWindowChanges wc = { .x = 50, .y = 60, .width = 320, .height = 240,
+	    .stack_mode = Below };
+	XEvent e;
+	int notified = 0;
+
+	XMapWindow(dpy, b);
+	XMapWindow(dpy, a);
+	send(a, state, 1, full, None);
+	settle();
+	CHECK(item(root, stack, 1) == a);
+	XSelectInput(dpy, a, StructureNotifyMask);
+	XConfigureWindow(dpy, a,
+	    CWX | CWY | CWWidth | CWHeight | CWStackMode, &wc);
+	settle();
+	CHECK(attrs(a).x == 0 && attrs(a).y == 0);
+	CHECK(attrs(a).width == 800 && attrs(a).height == 600);
+	CHECK(item(a, state, 0) == full && item(root, stack, 0) == a);
+	while (XCheckTypedWindowEvent(dpy, a, ConfigureNotify, &e)) {
+		if (!e.xconfigure.send_event)
+			continue;
+		CHECK(e.xconfigure.x == 0 && e.xconfigure.y == 0);
+		CHECK(e.xconfigure.width == 800 && e.xconfigure.height == 600);
+		notified++;
+	}
+	CHECK(notified == 1);
+	send(a, state, 0, full, None);
+	settle();
+	CHECK(attrs(a).x == 30 && attrs(a).y == 40);
+	CHECK(attrs(a).width == 150 && attrs(a).height == 100);
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
+	settle();
+}
+
+static void
+protected_configure(void)
+{
+	Window a = window(30, 1), b = window(500, 1);
+	Atom freeze = atom("_CWM_WM_STATE_FREEZE");
+	Atom vert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
+	Atom horz = atom("_NET_WM_STATE_MAXIMIZED_HORZ");
+	XWindowChanges wc = { .x = 60, .y = 80, .width = 240, .height = 180,
+	    .stack_mode = Below };
+
+	XMapWindow(dpy, b);
+	XMapWindow(dpy, a);
+	send(a, state, 1, freeze, None);
+	settle();
+	CHECK(item(root, stack, 1) == a);
+	XConfigureWindow(dpy, a,
+	    CWX | CWY | CWWidth | CWHeight | CWStackMode, &wc);
+	settle();
+	CHECK(attrs(a).x == 30 && attrs(a).y == 40);
+	CHECK(attrs(a).width == 150 && attrs(a).height == 100);
+	CHECK(item(a, state, 0) == freeze && item(root, stack, 0) == a);
+
+	/* The client can still change the axis that is not maximized. */
+	send(a, state, 0, freeze, None);
+	send(a, state, 1, vert, None);
+	XMoveResizeWindow(dpy, a, 60, 80, 240, 180);
+	settle();
+	CHECK(attrs(a).x == 60 && attrs(a).width == 240);
+	CHECK(attrs(a).y == 0 && attrs(a).height == 594);
+	send(a, state, 1, horz, None);
+	XMoveResizeWindow(dpy, a, 70, 90, 250, 190);
+	settle();
+	CHECK(attrs(a).x == 0 && attrs(a).y == 0);
+	CHECK(attrs(a).width == 800 && attrs(a).height == 600);
+	CHECK(attrs(a).border_width == 0);
+	CHECK(item(a, state, 0) == vert && item(a, state, 1) == horz);
+	send(a, state, 0, vert, None);
+	XMoveResizeWindow(dpy, a, 70, 90, 250, 190);
+	settle();
+	CHECK(attrs(a).x == 0 && attrs(a).width == 794);
+	CHECK(attrs(a).y == 90 && attrs(a).height == 190);
+	send(a, state, 0, horz, None);
+	settle();
+	CHECK(attrs(a).x == 60 && attrs(a).width == 240);
+	CHECK(attrs(a).y == 90 && attrs(a).height == 190);
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
 	settle();
 }
 
@@ -1500,6 +1592,8 @@ main(int argc, char **argv)
 	stack = atom("_NET_CLIENT_LIST_STACKING");
 	desktop_names();
 	border_policy();
+	fullscreen_configure();
+	protected_configure();
 	cycle_and_reactivate();
 	window_menus();
 	group_bindings();

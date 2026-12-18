@@ -136,6 +136,7 @@ xev_handle_configurerequest(XEvent *ee)
 	XWindowChanges		 wc;
 	XEvent			 next;
 	const unsigned long	 stack = CWStackMode | CWSibling;
+	unsigned long		 denied = CWBorderWidth;
 	int			 changed = 0, follow = 0, n;
 
 	LOG_DEBUG3("window: 0x%lx", e->window);
@@ -155,9 +156,16 @@ xev_handle_configurerequest(XEvent *ee)
 	}
 
 	sc = cc->sc;
+	/* Fullscreen implies FREEZE. Ignored clients own their geometry. */
+	if ((cc->flags & CLIENT_FREEZE) && !(cc->flags & CLIENT_IGNORE))
+		denied |= CWX | CWY | CWWidth | CWHeight;
+	if (cc->flags & CLIENT_HMAXIMIZED)
+		denied |= CWX | CWWidth;
+	if (cc->flags & CLIENT_VMAXIMIZED)
+		denied |= CWY | CWHeight;
+
 	for (n = 1; ; n++) {
-		/* Only cwm changes the border of a managed window. */
-		e->value_mask &= ~CWBorderWidth;
+		e->value_mask &= ~denied;
 		wc.x = (e->value_mask & CWX) ? e->x : cc->geom.x;
 		wc.y = (e->value_mask & CWY) ? e->y : cc->geom.y;
 		wc.width = (e->value_mask & CWWidth) ? e->width : cc->geom.w;
