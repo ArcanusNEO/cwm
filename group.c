@@ -62,6 +62,9 @@ group_set_visibility(struct group_ctx *gc, int visible)
 	struct client_ctx	*cc;
 	int			 hidden = visible ? 0 : CLIENT_HIDDEN;
 
+	if (visible)
+		group_restack(gc);
+
 	TAILQ_FOREACH(cc, &gc->sc->clientq, entry) {
 		if (cc->gc != gc ||
 		    (cc->flags & (CLIENT_STICKY | CLIENT_IGNORE)) ||
@@ -84,7 +87,6 @@ group_hide(struct group_ctx *gc)
 void
 group_show(struct group_ctx *gc)
 {
-	group_restack(gc);
 	group_set_visibility(gc, 1);
 	group_set_active(gc);
 }
@@ -165,7 +167,10 @@ group_set_active(struct group_ctx *gc)
 {
 	struct screen_ctx	*sc = gc->sc;
 
-	sc->group_active = gc;
+	if (sc->group_active != gc) {
+		sc->group_last = sc->group_active ? sc->group_active : gc;
+		sc->group_active = gc;
+	}
 
 	xu_ewmh_net_current_desktop(sc);
 }
@@ -243,9 +248,6 @@ group_only(struct screen_ctx *sc, int idx)
 {
 	struct group_ctx	*gc;
 
-	if (sc->group_last != sc->group_active)
-		sc->group_last = sc->group_active;
-
 	/* Snapshot all visible groups before mapping or hiding any of them. */
 	screen_updatestackingorder(sc);
 	TAILQ_FOREACH(gc, &sc->groupq, entry) {
@@ -278,12 +280,11 @@ group_toggle_all(struct screen_ctx *sc)
 
 	if (!sc->hideall)
 		screen_updatestackingorder(sc);
-	TAILQ_FOREACH(gc, &sc->groupq, entry) {
-		if (sc->hideall)
-			group_show(gc);
-		else
-			group_set_visibility(gc, 0);
-	}
+	TAILQ_FOREACH(gc, &sc->groupq, entry)
+		group_set_visibility(gc, sc->hideall);
+	/* Only the final group counts as a change in history. */
+	if (sc->hideall)
+		group_set_active(TAILQ_LAST(&sc->groupq, group_q));
 	sc->hideall = !sc->hideall;
 }
 

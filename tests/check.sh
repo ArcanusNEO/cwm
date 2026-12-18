@@ -30,6 +30,7 @@ bind-key F2 window-snap-center
 bind-key F3 window-vtile
 bind-key F4 window-cycle
 bind-key S-F4 window-rcycle
+bind-key F5 group-last
 bind-key F6 window-group
 bind-key S-F6 window-group
 bind-key F7 window-movetogroup-2
