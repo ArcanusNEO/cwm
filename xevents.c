@@ -134,12 +134,31 @@ xev_handle_configurerequest(XEvent *ee)
 	struct client_ctx	*cc;
 	struct screen_ctx	*sc;
 	XWindowChanges		 wc;
+	XEvent			 next;
+	struct geom		 old;
+	const unsigned long	 stack = CWStackMode | CWSibling;
+	int			 border, changed = 0, follow = 0, n;
 
 	LOG_DEBUG3("window: 0x%lx", e->window);
 
-	if ((cc = client_find(e->window)) != NULL) {
-		sc = cc->sc;
+	if ((cc = client_find(e->window)) == NULL) {
+		/* Honor geometry before mapping, but ignore stacking requests. */
+		e->value_mask &= ~stack;
+		if (!e->value_mask)
+			return;
+		wc.x = e->x;
+		wc.y = e->y;
+		wc.width = e->width;
+		wc.height = e->height;
+		wc.border_width = e->border_width;
+		XConfigureWindow(X_Dpy, e->window, e->value_mask, &wc);
+		return;
+	}
 
+	sc = cc->sc;
+	old = cc->geom;
+	border = cc->bwidth;
+	for (n = 1; ; n++) {
 		if (e->value_mask & CWWidth)
 			cc->geom.w = e->width;
 		if (e->value_mask & CWHeight)
@@ -162,10 +181,12 @@ xev_handle_configurerequest(XEvent *ee)
 		if (e->value_mask & CWStackMode)
 			wc.stack_mode = e->detail;
 
-		if (cc->geom.x == 0 && cc->geom.w >= sc->view.w)
+		if ((e->value_mask & CWX) && cc->geom.x == 0 &&
+		    cc->geom.w >= sc->view.w)
 			cc->geom.x -= cc->bwidth;
 
-		if (cc->geom.y == 0 && cc->geom.h >= sc->view.h)
+		if ((e->value_mask & CWY) && cc->geom.y == 0 &&
+		    cc->geom.h >= sc->view.h)
 			cc->geom.y -= cc->bwidth;
 
 		wc.x = cc->geom.x;
@@ -178,20 +199,33 @@ xev_handle_configurerequest(XEvent *ee)
 		if (e->value_mask & CWStackMode)
 			sc->stacking_dirty = 1;
 
+		/* Query once, using the geometry before the first real change. */
+		if (!changed && (old.x != cc->geom.x || old.y != cc->geom.y ||
+		    old.w != cc->geom.w || old.h != cc->geom.h ||
+		    border != cc->bwidth)) {
+			changed = 1;
+			follow = client_ptr_capture_geom(cc, &old, border);
+		}
 		XConfigureWindow(X_Dpy, cc->win, e->value_mask, &wc);
 		client_config(cc);
-	} else {
-		/* Honor geometry before mapping, but ignore stacking requests. */
-		e->value_mask &= ~(CWStackMode | CWSibling);
-		if (!e->value_mask)
-			return;
-		wc.x = e->x;
-		wc.y = e->y;
-		wc.width = e->width;
-		wc.height = e->height;
-		wc.border_width = e->border_width;
-		XConfigureWindow(X_Dpy, e->window, e->value_mask, &wc);
+
+		/*
+		 * Share the sample across adjacent geometry requests only.
+		 * Bound the delay before the warp and never wait for more work.
+		 */
+		if (!follow || n == 64 || (e->value_mask & stack) ||
+		    !XEventsQueued(X_Dpy, QueuedAlready))
+			break;
+		XPeekEvent(X_Dpy, &next);
+		if (next.type != ConfigureRequest ||
+		    next.xconfigurerequest.window != cc->win ||
+		    (next.xconfigurerequest.value_mask & stack))
+			break;
+		XNextEvent(X_Dpy, &next);
+		e = &next.xconfigurerequest;
 	}
+	if (changed)
+		client_ptr_restore(cc, follow);
 }
 
 static void
