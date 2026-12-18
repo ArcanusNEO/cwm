@@ -201,6 +201,11 @@ cycle_and_reactivate(void)
 	    CurrentTime) == GrabSuccess);
 	XUngrabKeyboard(dpy, CurrentTime);
 
+	/* The saved point is outside a after a background resize. */
+	XResizeWindow(dpy, a, 40, 30);
+	send(a, active, 1, None, None);
+	settle();
+	CHECK(focused(a) && pointer_at(a, 20, 15));
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, b);
 	settle();
