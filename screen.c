@@ -79,10 +79,10 @@ screen_init(int which)
 	if (Conf.xrandr)
 		XRRSelectInput(X_Dpy, sc->rootwin, RRScreenChangeNotifyMask);
 
+	TAILQ_INSERT_TAIL(&Screenq, sc, entry);
+
 	screen_scan(sc);
 	screen_updatestackingorder(sc);
-
-	TAILQ_INSERT_TAIL(&Screenq, sc, entry);
 
 	XSync(X_Dpy, False);
 }
@@ -90,25 +90,48 @@ screen_init(int which)
 static void
 screen_scan(struct screen_ctx *sc)
 {
-	struct client_ctx	 *cc, *active = NULL;
+	struct client_ctx	*cc;
 	Window			*wins, w0, w1, rwin, cwin;
-	unsigned int		 nwins, i, mask;
+	Window			 trans, *path;
+	unsigned char		*visited;
+	unsigned int		 nwins, i, j, n, mask;
 	int			 rx, ry, wx, wy;
 
 	XQueryPointer(X_Dpy, sc->rootwin, &rwin, &cwin,
 	    &rx, &ry, &wx, &wy, &mask);
 	sc->pointer_client = cwin;
 
-	if (XQueryTree(X_Dpy, sc->rootwin, &w0, &w1, &wins, &nwins)) {
-		for (i = 0; i < nwins; i++) {
-			if ((cc = client_init(wins[i], sc)) != NULL)
-				if (cc->win == cwin)
-					active = cc;
-		}
+	if (!XQueryTree(X_Dpy, sc->rootwin, &w0, &w1, &wins, &nwins))
+		return;
+	if (nwins == 0) {
 		XFree(wins);
+		return;
 	}
-	if (active)
-		client_set_active(active, CurrentTime);
+	/* Adopt each parent chain first, stopping at missing parents or cycles. */
+	path = xreallocarray(NULL, nwins, sizeof(*path));
+	visited = xcalloc(nwins, sizeof(*visited));
+	for (i = 0; i < nwins; i++) {
+		n = 0;
+		j = i;
+		while (j < nwins && !visited[j]) {
+			visited[j] = 1;
+			path[n++] = wins[j];
+			if (!XGetTransientForHint(X_Dpy, wins[j], &trans) ||
+			    trans == sc->rootwin)
+				break;
+			for (j = 0; j < nwins; j++)
+				if (wins[j] == trans)
+					break;
+		}
+		while (n > 0)
+			client_init(path[--n], sc);
+	}
+	free(visited);
+	free(path);
+
+	XFree(wins);
+	if ((cc = client_find(cwin)) != NULL && !(cc->flags & CLIENT_IGNORE))
+		client_set_active(cc, CurrentTime);
 }
 
 struct screen_ctx *
@@ -254,7 +277,7 @@ screen_assert_clients_within(struct screen_ctx *sc)
 	int			 top, left, right, bottom;
 
 	TAILQ_FOREACH(cc, &sc->clientq, entry) {
-		if (cc->sc != sc)
+		if (cc->sc != sc || (cc->flags & CLIENT_IGNORE))
 			continue;
 		top = cc->geom.y;
 		left = cc->geom.x;

@@ -213,9 +213,6 @@ xev_handle_propertynotify(XEvent *ee)
 			break;
 		case XA_WM_TRANSIENT_FOR:
 			client_transient(cc);
-			client_draw_border(cc);
-			if (cc->gc)
-				group_movetogroup(cc, cc->gc->num);
 			break;
 		default:
 			if (e->atom == ewmh[_NET_WM_NAME])
@@ -261,7 +258,8 @@ xev_handle_enternotify(XEvent *ee)
 	if (sc->focus_serial && e->serial - sc->focus_serial > ULONG_MAX / 2)
 		return;
 	sc->focus_serial = 0;
-	if (win != previous && (cc = client_find(win)) != NULL)
+	if (win != previous && (cc = client_find(win)) != NULL &&
+	    !(cc->flags & CLIENT_IGNORE))
 		client_set_active(cc, e->time);
 }
 

@@ -167,9 +167,11 @@ restart_binding(void)
 static void
 restart_focus(void)
 {
-	Window a = window(30, 1);
+	Window a = window(30, 1), panel = window(350, 1);
 
+	XStoreName(dpy, panel, "panel");
 	XMapWindow(dpy, a);
+	XMapWindow(dpy, panel);
 	settle();
 	CHECK(focused(a));
 
@@ -180,7 +182,23 @@ restart_focus(void)
 	restart_binding();
 	CHECK(item(root, active, 0) == None);
 
+	/* Neither crossing into an ignored window nor scanning it takes focus. */
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 20, 20);
+	settle();
+	CHECK(focused(a));
+	XWarpPointer(dpy, None, panel, 0, 0, 0, 0, 20, 20);
+	settle();
+	CHECK(focused(a));
+	key(XK_l, Mod1Mask);
+	CHECK(attrs(a).x == 31 && attrs(panel).x == 350);
+	CHECK(focused(a));
+	XWarpPointer(dpy, None, panel, 0, 0, 0, 0, 20, 20);
+	settle();
+	restart_binding();
+	CHECK(item(root, active, 0) == None);
+
 	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, panel);
 	settle();
 }
 
@@ -432,7 +450,7 @@ interactive_geometry(void)
 static void
 focus_and_geometry(void)
 {
-	Window a = window(30, 1), b = window(350, 0);
+	Window a = window(30, 1), b = window(350, 0), p = window(600, 1);
 	Atom vert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
 	Atom full = atom("_NET_WM_STATE_FULLSCREEN");
 	Atom freeze = atom("_CWM_WM_STATE_FREEZE");
@@ -462,8 +480,15 @@ focus_and_geometry(void)
 	send(a, state, 0, freeze, None);
 	key(XK_F1, 0);
 	CHECK(attrs(a).width == 782 && attrs(b).height != 100);
+
+	XStoreName(dpy, p, "panel");
+	XSetTransientForHint(dpy, b, p);
+	XMapWindow(dpy, p);
+	settle();
+	CHECK(attrs(b).border_width == 0);
 	XDestroyWindow(dpy, b);
 	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, p);
 	settle();
 	CHECK(item(root, clients, 0) == None && item(root, stack, 0) == None);
 }
