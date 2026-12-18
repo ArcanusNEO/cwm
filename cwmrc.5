@@ -149,6 +149,13 @@ Set menu background color.
 Set menu foreground color.
 .It Ic color urgencyborder Ar color
 Set the color of the border of a window indicating urgency.
+An inactive window can request attention through
+.Dv XUrgencyHint
+or
+.Dv _NET_WM_STATE_DEMANDS_ATTENTION .
+The alert persists until the window becomes active or the client clears
+.Dv _NET_WM_STATE_DEMANDS_ATTENTION .
+Clearing the hint alone does not dismiss the alert.
 .It Ic color ungroupborder Ar color
 Set the color of the border while ungrouping a window.
 .It Ic command Ar name path

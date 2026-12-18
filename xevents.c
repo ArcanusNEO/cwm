@@ -231,6 +231,7 @@ xev_handle_propertynotify(XEvent *ee)
 	XPropertyEvent		*e = &ee->xproperty;
 	struct screen_ctx	*sc;
 	struct client_ctx	*cc;
+	int			 oflags;
 
 	LOG_DEBUG3("window: 0x%lx", e->window);
 
@@ -243,8 +244,12 @@ xev_handle_propertynotify(XEvent *ee)
 			client_set_name(cc);
 			break;
 		case XA_WM_HINTS:
+			oflags = cc->flags;
 			client_wm_hints(cc);
-			client_draw_border(cc);
+			if ((oflags ^ cc->flags) & CLIENT_URGENCY) {
+				client_draw_border(cc);
+				xu_ewmh_set_net_wm_state(cc);
+			}
 			break;
 		case XA_WM_TRANSIENT_FOR:
 			client_transient(cc);

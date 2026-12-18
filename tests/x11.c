@@ -18,7 +18,8 @@
 
 static Display *dpy;
 static Window root, fence;
-static Atom state, hidden, above, modal, desktop, group, active, clients, stack;
+static Atom state, hidden, above, modal, attention;
+static Atom desktop, group, active, clients, stack;
 
 static Atom
 atom(const char *name)
@@ -461,6 +462,112 @@ gravity_changes(void)
 }
 
 static void
+check_urgency(Window w, int urgent)
+{
+	XWindowAttributes a;
+	XImage *image;
+
+	settle();
+	CHECK(item(w, state, 0) == (urgent ? attention : None));
+	CHECK(item(w, state, 1) == None);
+	a = attrs(w);
+	CHECK(a.border_width == 3);
+	image = XGetImage(dpy, root, a.x + 1, a.y + 1, 1, 1,
+	    AllPlanes, ZPixmap);
+	CHECK(image != NULL);
+	CHECK((XGetPixel(image, 0, 0) == 0xff0000) == urgent);
+	XDestroyImage(image);
+}
+
+static void
+urgency(void)
+{
+	Window a = window(30, 1), b = window(300, 1), c = window(550, 1);
+	Window d = window(550, 1);
+	Atom vert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
+	XWMHints h = { .flags = InputHint, .input = True };
+	XWMHints *stored;
+	XEvent e;
+
+	XMapWindow(dpy, a);
+	XMapWindow(dpy, b);
+	settle();
+	CHECK(focused(b));
+	send(a, state, 1, attention, None);
+	check_urgency(a, 1);
+	send(a, state, 1, attention, None);
+	XSetWMHints(dpy, a, &h);
+	check_urgency(a, 1);
+	send(a, state, 0, attention, None);
+	check_urgency(a, 0);
+	send(a, state, 2, attention, None);
+	check_urgency(a, 1);
+	send(a, state, 2, attention, None);
+	check_urgency(a, 0);
+
+	/* WM_HINTS can raise an alert, but cannot dismiss it. */
+	h.flags |= XUrgencyHint;
+	XSetWMHints(dpy, a, &h);
+	check_urgency(a, 1);
+	XSelectInput(dpy, a, PropertyChangeMask);
+	XSetWMHints(dpy, a, &h);
+	check_urgency(a, 1);
+	h.flags &= ~XUrgencyHint;
+	XSetWMHints(dpy, a, &h);
+	check_urgency(a, 1);
+	XDeleteProperty(dpy, a, XA_WM_HINTS);
+	check_urgency(a, 1);
+	while (XCheckTypedWindowEvent(dpy, a, PropertyNotify, &e))
+		CHECK(e.xproperty.atom != state);
+	XSelectInput(dpy, a, NoEventMask);
+	send(a, state, 0, attention, None);
+	check_urgency(a, 0);
+
+	/* Activation acknowledges the alert without editing the client hint. */
+	h.flags |= XUrgencyHint;
+	XSetWMHints(dpy, a, &h);
+	check_urgency(a, 1);
+	send(a, active, 1, None, None);
+	check_urgency(a, 0);
+	CHECK(focused(a));
+	stored = XGetWMHints(dpy, a);
+	CHECK(stored != NULL && (stored->flags & XUrgencyHint));
+	XFree(stored);
+	send(a, state, 1, attention, None);
+	XSetWMHints(dpy, a, &h);
+	check_urgency(a, 0);
+
+	/* A non-focusable client keeps its initial alert. */
+	h.input = False;
+	XSetWMHints(dpy, c, &h);
+	XMapWindow(dpy, c);
+	check_urgency(c, 1);
+	/* Dismissal must preserve HIDDEN and must not show the window. */
+	XIconifyWindow(dpy, c, 0);
+	settle();
+	CHECK(item(c, state, 0) == hidden && item(c, state, 1) == attention);
+	send(c, state, 0, attention, None);
+	settle();
+	CHECK(item(c, state, 0) == hidden && item(c, state, 1) == None);
+	CHECK(attrs(c).map_state == IsUnmapped);
+
+	/* Initial WM_HINTS must not overwrite states waiting for adoption. */
+	XSetWMHints(dpy, d, &h);
+	XChangeProperty(dpy, d, state, XA_ATOM, 32, PropModeReplace,
+	    (unsigned char *)&vert, 1);
+	XMapWindow(dpy, d);
+	settle();
+	CHECK(attrs(d).height == 594);
+	CHECK(item(d, state, 0) == vert && item(d, state, 1) == attention);
+	CHECK(focused(a));
+	XDestroyWindow(dpy, d);
+	XDestroyWindow(dpy, c);
+	XDestroyWindow(dpy, b);
+	XDestroyWindow(dpy, a);
+	settle();
+}
+
+static void
 restart_binding(void)
 {
 	Atom check = atom("_NET_SUPPORTING_WM_CHECK");
@@ -496,8 +603,11 @@ border_restart(pid_t wm, const char *config)
 	settle();
 	CHECK(attrs(a).border_width == 3 && attrs(b).height == 594);
 	CHECK(attrs(c).border_width == 0);
+	/* Restoring the preceding maximized state must not drop the alert. */
+	send(b, state, 1, attention, None);
 	XSetWMNormalHints(dpy, a, &h);
 	settle();
+	CHECK(item(b, state, 0) == vert && item(b, state, 1) == attention);
 	XSelectInput(dpy, a, StructureNotifyMask);
 	CHECK((fp = fopen(config, "a")) != NULL);
 	CHECK(fputs("borderwidth 5\ngap 0 0 18 0\n", fp) >= 0);
@@ -523,6 +633,10 @@ border_restart(pid_t wm, const char *config)
 	settle();
 	CHECK(attrs(a).x == 20 && attrs(a).y == 20);
 	CHECK(attrs(b).border_width == 5 && attrs(b).height == 590);
+	CHECK(item(b, state, 0) == vert && item(b, state, 1) == attention);
+	send(b, state, 0, attention, None);
+	settle();
+	CHECK(item(b, state, 0) == vert && item(b, state, 1) == None);
 	CHECK(attrs(c).border_width == 0);
 	send(c, state, 0, full, None);
 	settle();
@@ -1505,6 +1619,7 @@ main(int argc, char **argv)
 	hidden = atom("_NET_WM_STATE_HIDDEN");
 	above = atom("_NET_WM_STATE_ABOVE");
 	modal = atom("_NET_WM_STATE_MODAL");
+	attention = atom("_NET_WM_STATE_DEMANDS_ATTENTION");
 	desktop = atom("_NET_CURRENT_DESKTOP");
 	group = atom("_NET_WM_DESKTOP");
 	active = atom("_NET_ACTIVE_WINDOW");
@@ -1531,6 +1646,7 @@ main(int argc, char **argv)
 	restore_focus();
 	focus_and_geometry();
 	no_input();
+	urgency();
 	screens();
 	stacking();
 	restart_binding();

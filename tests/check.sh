@@ -25,6 +25,7 @@ export DISPLAY=:$number
 cat >"$dir/cwmrc" <<EOF
 ignore "panel"
 borderwidth 3
+color urgencyborder "#ff0000"
 bind-key F1 window-htile
 bind-key F2 window-snap-center
 bind-key F3 window-vtile
