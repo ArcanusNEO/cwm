@@ -268,7 +268,7 @@ menu_handle_key(XEvent *e, struct menu_ctx *mc, struct menu_q *menuq,
 		 * even if dummy is zero, we need to return something.
 		 */
 		if ((mi = TAILQ_FIRST(resultq)) == NULL) {
-			mi = xmalloc(sizeof(*mi));
+			mi = xcalloc(1, sizeof(*mi));
 			(void)strlcpy(mi->text,
 			    mc->searchstr, sizeof(mi->text));
 			mi->dummy = 1;
@@ -310,8 +310,7 @@ menu_handle_key(XEvent *e, struct menu_ctx *mc, struct menu_q *menuq,
 		mc->list = !mc->list;
 		break;
 	case CTL_ABORT:
-		mi = xmalloc(sizeof(*mi));
-		mi->text[0] = '\0';
+		mi = xcalloc(1, sizeof(*mi));
 		mi->dummy = 1;
 		mi->abort = 1;
 		return mi;
@@ -478,9 +477,9 @@ menu_handle_release(struct menu_ctx *mc, struct menu_q *resultq, int x, int y)
 		if (entry == i++)
 			break;
 	if (mi == NULL) {
-		mi = xmalloc(sizeof(*mi));
-		mi->text[0] = '\0';
+		mi = xcalloc(1, sizeof(*mi));
 		mi->dummy = 1;
+		mi->abort = 1;
 	}
 	return mi;
 }
