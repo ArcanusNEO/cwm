@@ -451,6 +451,7 @@ static void
 focus_and_geometry(void)
 {
 	Window a = window(30, 1), b = window(350, 0), p = window(600, 1);
+	XWMHints hints = { .flags = InputHint, .input = False };
 	Atom vert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
 	Atom full = atom("_NET_WM_STATE_FULLSCREEN");
 	Atom freeze = atom("_CWM_WM_STATE_FREEZE");
@@ -482,15 +483,92 @@ focus_and_geometry(void)
 	CHECK(attrs(a).width == 782 && attrs(b).height != 100);
 
 	XStoreName(dpy, p, "panel");
+	XSetWMHints(dpy, p, &hints);
 	XSetTransientForHint(dpy, b, p);
+	send(b, active, 1, None, None);
+	settle();
+	CHECK(focused(b));
 	XMapWindow(dpy, p);
 	settle();
-	CHECK(attrs(b).border_width == 0);
+	CHECK(attrs(b).border_width == 0 && focused(b));
+	XSetWMHints(dpy, b, &hints);
+	settle();
+	CHECK(focused(a));
 	XDestroyWindow(dpy, b);
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, p);
 	settle();
 	CHECK(item(root, clients, 0) == None && item(root, stack, 0) == None);
+}
+
+static void
+no_input(void)
+{
+	Window a = window(30, 1), b = window(300, 1), c = window(550, 1);
+	XWMHints hints = { .flags = InputHint, .input = False };
+	Atom protocols = atom("WM_PROTOCOLS"), take = atom("WM_TAKE_FOCUS");
+	XEvent e = {0};
+	Window focus;
+	int revert;
+
+	XMapWindow(dpy, a);
+	settle();
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 20, 30);
+	XSetWMHints(dpy, b, &hints);
+	XMapWindow(dpy, b);
+	settle();
+	CHECK(attrs(b).map_state == IsViewable && attrs(b).border_width == 3);
+	CHECK(focused(a) && pointer_at(a, 20, 30));
+	send(b, active, 1, None, None);
+	settle();
+	CHECK(focused(a) && pointer_at(a, 20, 30));
+	XWarpPointer(dpy, None, b, 0, 0, 0, 0, 10, 15);
+	settle();
+	CHECK(focused(a) && pointer_at(b, 10, 15));
+
+	/* A globally active client decides whether to accept focus. */
+	XSetWMProtocols(dpy, b, &take, 1);
+	send(b, active, 1, None, None);
+	settle();
+	CHECK(XCheckTypedWindowEvent(dpy, b, ClientMessage, &e));
+	CHECK(e.xclient.message_type == protocols &&
+	    (Atom)e.xclient.data.l[0] == take);
+	CHECK(e.xclient.data.l[1] != CurrentTime);
+	XGetInputFocus(dpy, &focus, &revert);
+	CHECK(focus == a && item(root, active, 0) == b);
+	XDeleteProperty(dpy, b, protocols);
+	settle();
+	CHECK(focused(a));
+
+	/* An absent InputHint permits focus; changing it to false revokes it. */
+	XDeleteProperty(dpy, b, XA_WM_HINTS);
+	send(b, active, 1, None, None);
+	settle();
+	CHECK(focused(b));
+	XSetWMHints(dpy, b, &hints);
+	settle();
+	CHECK(focused(a));
+
+	/* In MRU order c, a, b, both directions must skip b. */
+	XMapWindow(dpy, c);
+	settle();
+	CHECK(focused(c));
+	key(XK_Tab, Mod1Mask | ShiftMask);
+	CHECK(focused(a));
+	key(XK_Tab, Mod1Mask);
+	CHECK(focused(c));
+
+	/* Neither focus recovery nor the initial reverse cycle may pick b. */
+	XWarpPointer(dpy, None, b, 0, 0, 0, 0, 10, 15);
+	XDestroyWindow(dpy, c);
+	settle();
+	CHECK(item(root, active, 0) == None && pointer_at(b, 10, 15));
+	key(XK_Tab, Mod1Mask | ShiftMask);
+	CHECK(focused(a));
+	check_keyboard_free();
+	XDestroyWindow(dpy, b);
+	XDestroyWindow(dpy, a);
+	settle();
 }
 
 static void
@@ -569,6 +647,7 @@ main(void)
 	group_bindings();
 	interactive_geometry();
 	focus_and_geometry();
+	no_input();
 	screens();
 	restart_focus();
 	maximize_after_move();
