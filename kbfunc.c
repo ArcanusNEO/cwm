@@ -430,6 +430,13 @@ kbfunc_client_vtile(void *ctx, struct cargs *cargs)
 	client_vtile(ctx);
 }
 
+static int
+client_can_cycle(struct client_ctx *cc)
+{
+	return client_can_focus(cc) && !(cc->flags &
+	    (CLIENT_IGNORE | CLIENT_SKIP_TASKBAR | CLIENT_SKIP_PAGER));
+}
+
 void
 kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 {
@@ -456,8 +463,7 @@ kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 		newcc = (flags & CWM_CYCLE_REVERSE) ? client_prev(newcc) :
 		    client_next(newcc);
 
-		/* Only cycle visible and non-ignored windows. */
-		if ((newcc->flags & (CLIENT_SKIP_CYCLE)) ||
+		if (!client_can_cycle(newcc) ||
 		    ((flags & CWM_CYCLE_INGROUP) &&
 		    (newcc->gc != oldcc->gc)) ||
 		    ((flags & CWM_CYCLE_INCLASS) &&
@@ -465,10 +471,10 @@ kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 		    strcmp(newcc->res_class, oldcc->res_class) != 0)))
 			again = 1;
 
-		/* Is oldcc the only non-hidden window? */
+		/* Stop after a full pass. */
 		if (newcc == oldcc) {
 			if (again)
-				return;	/* No windows visible. */
+				return;
 			break;
 		}
 	}
@@ -481,11 +487,12 @@ kbfunc_client_cycle(void *ctx, struct cargs *cargs)
 		sc->cycling = 0;
 
 	client_ptr_save(oldcc);
-	client_raise(prevcc);
+	if (client_can_focus(prevcc))
+		client_raise(prevcc);
 	client_raise(newcc);
 
 	/* When no client is active, return to the last active one. */
-	if (!(oldcc->flags & (CLIENT_ACTIVE | CLIENT_SKIP_CYCLE))) {
+	if (!(oldcc->flags & CLIENT_ACTIVE) && client_can_cycle(oldcc)) {
 		client_raise(oldcc);
 		newcc = oldcc;
 	}

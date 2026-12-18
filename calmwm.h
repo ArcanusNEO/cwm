@@ -190,9 +190,8 @@ struct client_ctx {
 #define CLIENT_ACTIVE			0x2000
 #define CLIENT_SKIP_PAGER		0x4000
 #define CLIENT_SKIP_TASKBAR		0x8000
+#define CLIENT_NOINPUT			0x10000
 
-#define CLIENT_SKIP_CYCLE		(CLIENT_HIDDEN | CLIENT_IGNORE | \
-					 CLIENT_SKIP_TASKBAR | CLIENT_SKIP_PAGER)
 #define CLIENT_HIGHLIGHT		(CLIENT_GROUP | CLIENT_UNGROUP)
 #define CLIENT_MAXFLAGS			(CLIENT_VMAXIMIZED | CLIENT_HMAXIMIZED)
 #define CLIENT_MAXIMIZED		(CLIENT_VMAXIMIZED | CLIENT_HMAXIMIZED)
@@ -434,6 +433,7 @@ extern struct conf			 Conf;
 void			 usage(void);
 
 void			 client_apply_sizehints(struct client_ctx *);
+int			 client_can_focus(struct client_ctx *);
 void			 client_close(struct client_ctx *);
 void			 client_config(struct client_ctx *);
 int			 client_consume_unmap(struct client_ctx *, unsigned long);

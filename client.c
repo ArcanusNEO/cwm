@@ -262,6 +262,36 @@ client_active_notify(Display *dpy, XEvent *ev, XPointer arg)
 }
 
 int
+client_can_focus(struct client_ctx *cc)
+{
+	if (cc->flags & CLIENT_HIDDEN)
+		return 0;
+	/* A false InputHint with WM_TAKE_FOCUS means globally active. */
+	return !(cc->flags & CLIENT_NOINPUT) ||
+	    (cc->flags & CLIENT_WM_TAKE_FOCUS);
+}
+
+/* An active client can lose its input eligibility after adoption. */
+static void
+client_recheck_focus(struct client_ctx *cc)
+{
+	struct client_ctx	*ci;
+
+	if (!(cc->flags & CLIENT_ACTIVE) || client_can_focus(cc))
+		return;
+
+	TAILQ_FOREACH(ci, &cc->sc->clientq, entry) {
+		if (!(ci->flags & CLIENT_IGNORE) &&
+		    client_set_active(ci, CurrentTime))
+			return;
+	}
+	cc->flags &= ~CLIENT_ACTIVE;
+	client_draw_border(cc);
+	xu_ewmh_net_active_window(cc->sc, None);
+	XSetInputFocus(X_Dpy, cc->sc->rootwin, RevertToPointerRoot, CurrentTime);
+}
+
+int
 client_set_active(struct client_ctx *cc, Time time)
 {
 	struct screen_ctx	*sc = cc->sc;
@@ -269,7 +299,7 @@ client_set_active(struct client_ctx *cc, Time time)
 	unsigned long		 serial;
 	XEvent			 ev;
 
-	if (cc->flags & CLIENT_HIDDEN)
+	if (!client_can_focus(cc))
 		return 0;
 
 	XInstallColormap(X_Dpy, cc->colormap);
@@ -644,6 +674,8 @@ client_ptr_inbound(struct client_ctx *cc, int getpos)
 void
 client_ptr_warp(struct client_ctx *cc)
 {
+	if (!client_can_focus(cc))
+		return;
 	/* The client may have shrunk since we saved the pointer. */
 	if (!client_inbound(cc, cc->ptr.x, cc->ptr.y)) {
 		cc->ptr.x = cc->geom.w / 2;
@@ -813,6 +845,7 @@ client_wm_protocols(struct client_ctx *cc)
 		}
 		XFree(p);
 	}
+	client_recheck_focus(cc);
 }
 
 void
@@ -820,15 +853,17 @@ client_wm_hints(struct client_ctx *cc)
 {
 	XWMHints	*wmh;
 
+	cc->flags &= ~(CLIENT_INPUT | CLIENT_NOINPUT);
 	if ((wmh = XGetWMHints(X_Dpy, cc->win)) != NULL) {
-		if ((wmh->flags & InputHint) && (wmh->input))
-			cc->flags |= CLIENT_INPUT;
+		if (wmh->flags & InputHint)
+			cc->flags |= wmh->input ? CLIENT_INPUT : CLIENT_NOINPUT;
 		if ((wmh->flags & XUrgencyHint))
 			client_urgency(cc);
 		if ((wmh->flags & StateHint))
 			cc->initial_state = wmh->initial_state;
 		XFree(wmh);
 	}
+	client_recheck_focus(cc);
 }
 
 void
