@@ -343,7 +343,7 @@ interactive_geometry(void)
 static void
 focus_and_geometry(void)
 {
-	Window a = window(30, 1), b = window(350, 0);
+	Window a = window(30, 1), b = window(350, 0), p = window(600, 1);
 	Atom vert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
 	Atom full = atom("_NET_WM_STATE_FULLSCREEN");
 	Atom freeze = atom("_CWM_WM_STATE_FREEZE");
@@ -373,8 +373,15 @@ focus_and_geometry(void)
 	send(a, state, 0, freeze, None);
 	key(XK_F1, 0);
 	CHECK(attrs(a).width == 782 && attrs(b).height != 100);
+
+	XStoreName(dpy, p, "panel");
+	XSetTransientForHint(dpy, b, p);
+	XMapWindow(dpy, p);
+	settle();
+	CHECK(attrs(b).border_width == 0);
 	XDestroyWindow(dpy, b);
 	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, p);
 	settle();
 	CHECK(item(root, clients, 0) == None && item(root, stack, 0) == None);
 }
