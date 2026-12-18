@@ -239,6 +239,8 @@ border_policy(void)
 	Window a = window(30, 1), m = window(300, 1), p;
 	Atom motif = atom("_MOTIF_WM_HINTS");
 	unsigned long hints[] = { 2, 0, 0, 0, 0 };
+	XSizeHints h = { .flags = PPosition | PWinGravity,
+	    .win_gravity = SouthEastGravity };
 	XWindowChanges wc = { .x = 70, .width = 200, .border_width = 9 };
 	XEvent e;
 
@@ -280,6 +282,7 @@ border_policy(void)
 	/* Only initial placement uses the panel's original 4-pixel border. */
 	p = XCreateSimpleWindow(dpy, root, 642, 492, 150, 100, 4, 0, 0);
 	XStoreName(dpy, p, "panel");
+	XSetWMNormalHints(dpy, p, &h);
 	XMapWindow(dpy, p);
 	settle();
 	XSetWindowBorderWidth(dpy, p, 7);
@@ -288,10 +291,180 @@ border_policy(void)
 	CHECK(attrs(p).x == 650 && attrs(p).y == 500);
 	XResizeWindow(dpy, p, 130, 80);
 	settle();
+	CHECK(attrs(p).x == 650 && attrs(p).y == 500);
 	CHECK(attrs(p).width == 130 && attrs(p).height == 80);
 	XDestroyWindow(dpy, p);
 	XDestroyWindow(dpy, m);
 	XDestroyWindow(dpy, a);
+	settle();
+}
+
+static void
+gravity(void)
+{
+	/* Outer origin on map, then after growing by 21 x 13 pixels. */
+	static const struct {
+		int gravity, x, y, resized_x, resized_y;
+	} cases[] = {
+		{ NorthWestGravity, 200, 40, 200, 40 },
+		{ NorthGravity,     197, 40, 187, 40 },
+		{ NorthEastGravity, 194, 40, 173, 40 },
+		{ WestGravity,      200, 37, 200, 31 },
+		{ CenterGravity,    197, 37, 187, 31 },
+		{ EastGravity,      194, 37, 173, 31 },
+		{ SouthWestGravity, 200, 34, 200, 21 },
+		{ SouthGravity,     197, 34, 187, 21 },
+		{ SouthEastGravity, 194, 34, 173, 21 },
+		{ StaticGravity,    197, 37, 197, 37 }
+	};
+	XSizeHints h = { .flags = PPosition | PWinGravity };
+	XWindowAttributes a;
+	XEvent e;
+	Window w;
+	size_t i;
+	int notified;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		w = window(200, 1);
+		h.win_gravity = cases[i].gravity;
+		XSetWMNormalHints(dpy, w, &h);
+		XMapWindow(dpy, w);
+		settle();
+		a = attrs(w);
+		CHECK(a.x == cases[i].x && a.y == cases[i].y);
+		/* Re-adopting a window with cwm's border must not shift it. */
+		XWithdrawWindow(dpy, w, 0);
+		settle();
+		CHECK(attrs(w).map_state == IsUnmapped);
+		XMapWindow(dpy, w);
+		settle();
+		a = attrs(w);
+		CHECK(a.map_state == IsViewable && a.border_width == 3);
+		CHECK(a.x == cases[i].x && a.y == cases[i].y);
+		XSelectInput(dpy, w, StructureNotifyMask);
+		XResizeWindow(dpy, w, 171, 113);
+		settle();
+		a = attrs(w);
+		CHECK(a.x == cases[i].resized_x && a.y == cases[i].resized_y);
+		CHECK(a.width == 171 && a.height == 113);
+		notified = 0;
+		while (XCheckTypedWindowEvent(dpy, w, ConfigureNotify, &e)) {
+			if (!e.xconfigure.send_event)
+				continue;
+			CHECK(e.xconfigure.x == a.x + 3 && e.xconfigure.y == a.y + 3);
+			CHECK(e.xconfigure.border_width == 0);
+			notified++;
+		}
+		CHECK(notified == 1);
+		/* An explicit move sets a new reference even with a resize. */
+		XMoveResizeWindow(dpy, w, 300, 140, 150, 100);
+		settle();
+		a = attrs(w);
+		CHECK(a.x == cases[i].x + 100 && a.y == cases[i].y + 100);
+
+		/* A screen-sized request at (0, 0) aligns the content. */
+		XMoveResizeWindow(dpy, w, 0, 0, 800, 600);
+		settle();
+		a = attrs(w);
+		CHECK(a.x == -3 && a.y == -3 && a.border_width == 3);
+		XDestroyWindow(dpy, w);
+		settle();
+	}
+
+	/* Replacing a wider border keeps the original bottom right corner. */
+	w = XCreateSimpleWindow(dpy, root, 100, 100, 150, 100, 4, 0, 0);
+	h.win_gravity = SouthEastGravity;
+	XSetWMNormalHints(dpy, w, &h);
+	XMapWindow(dpy, w);
+	settle();
+	a = attrs(w);
+	CHECK(a.x == 102 && a.y == 102 && a.border_width == 3);
+	XDestroyWindow(dpy, w);
+	settle();
+}
+
+static void
+gravity_changes(void)
+{
+	Window w = window(200, 1);
+	XSizeHints h = { .flags = USPosition | PWinGravity,
+	    .win_gravity = SouthEastGravity };
+	XWindowChanges wc = { .x = 300, .width = 181, .height = 115 };
+	int i;
+
+	XSetWMNormalHints(dpy, w, &h);
+	XMapWindow(dpy, w);
+	settle();
+	CHECK(attrs(w).x == 194 && attrs(w).y == 34);
+	/* Only X is explicit. Keep the old bottom edge. */
+	XConfigureWindow(dpy, w, CWX | CWWidth | CWHeight, &wc);
+	settle();
+	CHECK(attrs(w).x == 294 && attrs(w).y == 19);
+	wc.y = 200;
+	wc.width = 150;
+	XConfigureWindow(dpy, w, CWY | CWWidth, &wc);
+	settle();
+	CHECK(attrs(w).x == 325 && attrs(w).y == 194);
+
+	/* A new hint changes the reference without moving the window. */
+	h.win_gravity = CenterGravity;
+	XSetWMNormalHints(dpy, w, &h);
+	settle();
+	CHECK(attrs(w).x == 325 && attrs(w).y == 194);
+	XWarpPointer(dpy, None, w, 0, 0, 0, 0, 30, 23);
+	XGrabServer(dpy);
+	for (i = 0; i < 34; i++) {
+		XResizeWindow(dpy, w, 151, 116);
+		XResizeWindow(dpy, w, 152, 117);
+		XResizeWindow(dpy, w, 150, 115);
+	}
+	XUngrabServer(dpy);
+	settle();
+	CHECK(attrs(w).x == 325 && attrs(w).y == 194);
+	CHECK(pointer_at(w, 30, 23) && focused(w));
+	XMoveWindow(dpy, w, 103, 103);
+	settle();
+	CHECK(attrs(w).x == 100 && attrs(w).y == 100);
+	XResizeWindow(dpy, w, 151, 116);
+	settle();
+	CHECK(attrs(w).x == 100 && attrs(w).y == 99);
+	XDeleteProperty(dpy, w, XA_WM_NORMAL_HINTS);
+	XResizeWindow(dpy, w, 200, 160);
+	settle();
+	CHECK(attrs(w).x == 100 && attrs(w).y == 99);
+	XDestroyWindow(dpy, w);
+	settle();
+
+	/* Gravity does not override pointer placement or keyboard resizes. */
+	h.flags = PWinGravity;
+	h.win_gravity = SouthEastGravity;
+	w = window(200, 1);
+	XSetWMNormalHints(dpy, w, &h);
+	XWarpPointer(dpy, None, root, 0, 0, 0, 0, 400, 300);
+	XMapWindow(dpy, w);
+	settle();
+	CHECK(attrs(w).x == 325 && attrs(w).y == 250);
+	key(XK_l, ControlMask | Mod1Mask);
+	CHECK(attrs(w).x == 325 && attrs(w).width == 151);
+	XResizeWindow(dpy, w, 161, 110);
+	settle();
+	CHECK(attrs(w).x == 315 && attrs(w).y == 240);
+	/* Only an explicit zero overrides gravity, independently per axis. */
+	XMoveResizeWindow(dpy, w, 0, 6, 801, 600);
+	settle();
+	CHECK(attrs(w).x == -3 && attrs(w).y == 0);
+	XMoveResizeWindow(dpy, w, 6, 0, 800, 601);
+	settle();
+	CHECK(attrs(w).x == 0 && attrs(w).y == -3);
+	XResizeWindow(dpy, w, 810, 611);
+	settle();
+	CHECK(attrs(w).x == -10 && attrs(w).y == -13);
+	h.win_gravity = 99;
+	XSetWMNormalHints(dpy, w, &h);
+	XResizeWindow(dpy, w, 150, 100);
+	settle();
+	CHECK(attrs(w).x == -10 && attrs(w).y == -13);
+	XDestroyWindow(dpy, w);
 	settle();
 }
 
@@ -386,6 +559,8 @@ static void
 border_restart(pid_t wm, const char *config)
 {
 	Window a = window(30, 1), b = window(300, 1), c = window(500, 1);
+	XSizeHints h = { .flags = PPosition | PWinGravity,
+	    .win_gravity = SouthEastGravity };
 	Atom vert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
 	Atom full = atom("_NET_WM_STATE_FULLSCREEN");
 	FILE *fp;
@@ -400,6 +575,8 @@ border_restart(pid_t wm, const char *config)
 	settle();
 	CHECK(attrs(a).border_width == 3 && attrs(b).height == 594);
 	CHECK(attrs(c).border_width == 0);
+	XSetWMNormalHints(dpy, a, &h);
+	settle();
 	XSelectInput(dpy, a, StructureNotifyMask);
 	CHECK((fp = fopen(config, "a")) != NULL);
 	CHECK(fputs("borderwidth 5\ngap 0 0 18 0\n", fp) >= 0);
@@ -419,6 +596,11 @@ border_restart(pid_t wm, const char *config)
 		}
 	}
 	CHECK(notified);
+	/* Re-adoption keeps the origin; subsequent requests use the hint. */
+	CHECK(attrs(a).x == 30 && attrs(a).y == 40);
+	XResizeWindow(dpy, a, 160, 120);
+	settle();
+	CHECK(attrs(a).x == 20 && attrs(a).y == 20);
 	CHECK(attrs(b).border_width == 5 && attrs(b).height == 590);
 	CHECK(attrs(c).border_width == 0);
 	send(c, state, 0, full, None);
@@ -1592,6 +1774,8 @@ main(int argc, char **argv)
 	stack = atom("_NET_CLIENT_LIST_STACKING");
 	desktop_names();
 	border_policy();
+	gravity();
+	gravity_changes();
 	fullscreen_configure();
 	protected_configure();
 	cycle_and_reactivate();

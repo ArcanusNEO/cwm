@@ -176,10 +176,20 @@ xev_handle_configurerequest(XEvent *ee)
 		if (e->value_mask & CWStackMode)
 			wc.stack_mode = e->detail;
 
-		if ((e->value_mask & CWX) && wc.x == 0 && wc.width >= sc->view.w)
-			wc.x -= cc->bwidth;
-		if ((e->value_mask & CWY) && wc.y == 0 && wc.height >= sc->view.h)
-			wc.y -= cc->bwidth;
+		client_apply_gravity(cc, e->value_mask, &wc, cc->bwidth);
+		/* Align screen-sized content at an explicitly requested zero. */
+		if ((e->value_mask & CWX) && e->x == 0 &&
+		    wc.width >= sc->view.w)
+			wc.x = -cc->bwidth;
+		if ((e->value_mask & CWY) && e->y == 0 &&
+		    wc.height >= sc->view.h)
+			wc.y = -cc->bwidth;
+
+		/* A size-only request can also move the window. */
+		if (wc.x != cc->geom.x)
+			e->value_mask |= CWX;
+		if (wc.y != cc->geom.y)
+			e->value_mask |= CWY;
 
 		client_clamp_stacking(cc, &e->value_mask, &wc);
 		if (e->value_mask & CWStackMode)

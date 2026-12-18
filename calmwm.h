@@ -156,6 +156,7 @@ struct client_ctx {
 	struct geom		 geom, savegeom, fullgeom;
 	struct {
 		long		 flags;	/* defined hints */
+		int		 gravity; /* window gravity */
 		int		 basew;	/* desired width */
 		int		 baseh;	/* desired height */
 		int		 minw;	/* minimum width */
@@ -442,6 +443,8 @@ extern struct conf			 Conf;
 
 void			 usage(void);
 
+void			 client_apply_gravity(const struct client_ctx *,
+			     unsigned long, XWindowChanges *, int);
 void			 client_apply_sizehints(struct client_ctx *);
 int			 client_can_focus(struct client_ctx *);
 void			 client_clamp_stacking(struct client_ctx *,

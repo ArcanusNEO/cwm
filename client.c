@@ -1260,6 +1260,43 @@ client_set_name(struct client_ctx *cc)
 	}
 }
 
+/* Translate client coordinates to the outer border, one axis at a time. */
+void
+client_apply_gravity(const struct client_ctx *cc, unsigned long mask,
+    XWindowChanges *wc, int border_delta)
+{
+	int		 gravity = cc->hint.gravity;
+	int		 gx, gy;
+	long long	 x = wc->x, y = wc->y;
+
+	if (cc->flags & CLIENT_IGNORE)
+		return;
+
+	if (gravity == StaticGravity) {
+		/* The content origin stays fixed on a resize. */
+		gx = gy = 1;
+		mask &= ~(CWWidth | CWHeight);
+	} else {
+		/* X11 numbers the nine compass positions in row-major order. */
+		gx = (gravity - NorthWestGravity) % 3;
+		gy = (gravity - NorthWestGravity) / 3;
+	}
+
+	/* Round the old and new reference points separately to avoid drift. */
+	if (mask & CWX)
+		x -= (long long)gx * border_delta;
+	else if (mask & CWWidth)
+		x += cc->geom.w * gx / 2 - wc->width * gx / 2;
+	if (mask & CWY)
+		y -= (long long)gy * border_delta;
+	else if (mask & CWHeight)
+		y += cc->geom.h * gy / 2 - wc->height * gy / 2;
+
+	/* Core X11 positions are signed 16-bit values. */
+	wc->x = MAX(SHRT_MIN, MIN(x, SHRT_MAX));
+	wc->y = MAX(SHRT_MIN, MIN(y, SHRT_MAX));
+}
+
 static void
 client_placement(struct client_ctx *cc, int initial_border)
 {
@@ -1275,6 +1312,13 @@ client_placement(struct client_ctx *cc, int initial_border)
 	}
 
 	if (cc->hint.flags & (USPosition | PPosition)) {
+		XWindowChanges wc = { .x = cc->geom.x, .y = cc->geom.y };
+
+		/* A withdrawn window may still have the border we gave it. */
+		client_apply_gravity(cc, CWX | CWY, &wc,
+		    cc->bwidth - initial_border);
+		cc->geom.x = wc.x;
+		cc->geom.y = wc.y;
 		if (cc->geom.x >= sc->view.w)
 			cc->geom.x = sc->view.w - cc->bwidth - 1;
 		if (cc->geom.x + cc->geom.w + cc->bwidth <= 0)
@@ -1323,6 +1367,10 @@ client_get_sizehints(struct client_ctx *cc)
 	/* A property update replaces all hints, including omitted fields. */
 	memset(&cc->hint, 0, sizeof(cc->hint));
 	cc->hint.flags = size.flags;
+	cc->hint.gravity = NorthWestGravity;
+	if ((size.flags & PWinGravity) && size.win_gravity >= NorthWestGravity &&
+	    size.win_gravity <= StaticGravity)
+		cc->hint.gravity = size.win_gravity;
 
 	if (size.flags & PBaseSize) {
 		cc->hint.basew = size.base_width;
