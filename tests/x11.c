@@ -393,6 +393,7 @@ static void
 group_bindings(void)
 {
 	Window w = window(30, 1);
+	Atom sticky = atom("_NET_WM_STATE_STICKY");
 
 	XMapWindow(dpy, w);
 	settle();
@@ -406,7 +407,49 @@ group_bindings(void)
 	key(XK_g, ControlMask | Mod1Mask);
 	CHECK(item(w, group, 0) == 1);
 	check_keyboard_free();
+
+	/* Moving to an empty group must not hide a sticky window. */
+	send(w, state, 1, sticky, None);
+	key(XK_F7, 0);
+	CHECK(item(w, group, 0) == 2 && attrs(w).map_state == IsViewable);
+	send(root, desktop, 2, None, None);
+	settle();
+	CHECK(item(w, state, 0) == sticky && attrs(w).map_state == IsViewable);
+	send(w, state, 0, sticky, None);
+	send(root, desktop, 1, None, None);
+	settle();
+	CHECK(attrs(w).map_state == IsUnmapped);
 	XDestroyWindow(dpy, w);
+	settle();
+}
+
+static void
+move_to_active_group(void)
+{
+	Window a = window(30, 1), b = window(300, 1);
+
+	/* An empty active group accepts its first visible window. */
+	send(root, desktop, 2, None, None);
+	XMapWindow(dpy, a);
+	settle();
+	key(XK_F7, 0);
+	CHECK(item(a, group, 0) == 2 && attrs(a).map_state == IsViewable);
+
+	/* Hiding a group leaves it active until another group is selected. */
+	XMapWindow(dpy, b);
+	settle();
+	key(XK_2, ControlMask | Mod1Mask);
+	CHECK(item(root, desktop, 0) == 2 && attrs(a).map_state == IsUnmapped);
+	CHECK(focused(b));
+	key(XK_F7, 0);
+	CHECK(item(b, group, 0) == 2 && attrs(b).map_state == IsUnmapped);
+	key(XK_2, ControlMask | Mod1Mask);
+	CHECK(attrs(a).map_state == IsViewable);
+	CHECK(attrs(b).map_state == IsViewable);
+
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
+	send(root, desktop, 1, None, None);
 	settle();
 }
 
@@ -691,6 +734,7 @@ main(void)
 	cycle_and_reactivate();
 	window_menus();
 	group_bindings();
+	move_to_active_group();
 	interactive_geometry();
 	focus_and_geometry();
 	no_input();
