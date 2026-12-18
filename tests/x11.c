@@ -471,6 +471,30 @@ pointer_geometry(void)
 	CHECK(pointer_at(a, 160, 450));
 	key(XK_f, cm);
 	CHECK(pointer_at(a, 30, 75));
+
+	/* A real pointer move establishes a new fraction. */
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 90, 20);
+	XMoveResizeWindow(dpy, a, 50, 60, 300, 150);
+	settle();
+	CHECK(pointer_at(a, 180, 30));
+	XSetWindowBorderWidth(dpy, a, 7);
+	settle();
+	CHECK(pointer_at(a, 180, 30));
+	drag(a, Button2, 50 + 7 + 200, 60 + 7 + 250);
+	CHECK(attrs(a).width == 200 && attrs(a).height == 250);
+	CHECK(pointer_at(a, 120, 50));
+
+	/* A one-pixel window must not erase the original fractions. */
+	XResizeWindow(dpy, a, 1, 1);
+	settle();
+	CHECK(pointer_at(a, 0, 0));
+	XResizeWindow(dpy, a, 200, 250);
+	settle();
+	CHECK(pointer_at(a, 120, 50));
+
+	XMoveWindow(dpy, a, -150, 60);
+	settle();
+	CHECK(pointer_at(root, 0, 117));
 	XDestroyWindow(dpy, a);
 	settle();
 }
@@ -561,9 +585,115 @@ resize_state(void)
 }
 
 static void
+configure_burst(void)
+{
+	Window a = window(30, 1);
+	XEvent e;
+	int i, n = 0;
+
+	XMapWindow(dpy, a);
+	settle();
+	XSelectInput(dpy, a, StructureNotifyMask);
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 30, 75);
+
+	/* Cross two batch boundaries, including a no-op and a border change. */
+	XGrabServer(dpy);
+	for (i = 0; i <= 130; i++)
+		XMoveResizeWindow(dpy, a, 30 + i, 40, 150 + i, 100);
+	XSetWindowBorderWidth(dpy, a, 7);
+	XUngrabServer(dpy);
+	settle();
+	CHECK(focused(a) && pointer_at(a, 56, 75));
+	while (XCheckTypedWindowEvent(dpy, a, ConfigureNotify, &e)) {
+		if (!e.xconfigure.send_event)
+			continue;
+		i = n < 131 ? n : 130;
+		CHECK(e.xconfigure.x == 30 + i && e.xconfigure.width == 150 + i);
+		CHECK(e.xconfigure.border_width == (n < 131 ? 3 : 7));
+		n++;
+	}
+	CHECK(n == 132);
+	XDestroyWindow(dpy, a);
+	settle();
+}
+
+static void
+pointer_stacking(void)
+{
+	Window a = window(30, 1), b = window(30, 1);
+
+	XMapWindow(dpy, a);
+	XMapWindow(dpy, b);
+	settle();
+	send(b, state, 1, above, None);
+	send(a, active, 1, None, None);
+	settle();
+	XWarpPointer(dpy, None, b, 0, 0, 0, 0, 30, 75);
+	XMoveResizeWindow(dpy, a, 20, 30, 180, 120);
+	settle();
+	CHECK(focused(a) && pointer_at(a, 36, 90));
+	key(XK_f, ControlMask | Mod1Mask);
+	CHECK(attrs(a).width == 800 && pointer_at(a, 160, 450));
+	CHECK(focused(a));
+
+	/* Tiling follows the focused master, not the newly exposed peer. */
+	key(XK_F1, 0);
+	CHECK(attrs(b).y == 303 && pointer_at(a, 159, 223));
+	CHECK(item(a, state, 0) == None && attrs(a).border_width == 3);
+	CHECK(focused(a));
+	key(XK_F3, 0);
+	CHECK(attrs(b).width == 391 && pointer_at(a, 79, 446));
+	CHECK(focused(a));
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
+	settle();
+}
+
+static void
+background_crossings(void)
+{
+	Window a = window(30, 1), b = window(300, 1), c = window(550, 1);
+
+	XMapWindow(dpy, c);
+	XMapWindow(dpy, b);
+	XMapWindow(dpy, a);
+	settle();
+	CHECK(focused(a));
+
+	/* An unrelated resize must not suppress a queued pointer crossing. */
+	XGrabServer(dpy);
+	XResizeWindow(dpy, c, 180, 140);
+	XWarpPointer(dpy, None, b, 0, 0, 0, 0, 25, 35);
+	XUngrabServer(dpy);
+	settle();
+	CHECK(focused(b) && pointer_at(b, 25, 35));
+
+	/* At the same position c is behind b, while a covers b. */
+	XMoveWindow(dpy, c, 300, 40);
+	settle();
+	CHECK(focused(b) && pointer_at(b, 25, 35));
+	XMoveWindow(dpy, a, 300, 40);
+	settle();
+	CHECK(focused(a) && pointer_at(a, 25, 35));
+
+	/* Moving under a stationary pointer on the desktop also selects b. */
+	XWarpPointer(dpy, None, root, 0, 0, 0, 0, 100, 300);
+	settle();
+	CHECK(focused(a));
+	XMoveWindow(dpy, b, 50, 250);
+	settle();
+	CHECK(focused(b) && pointer_at(root, 100, 300));
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
+	XDestroyWindow(dpy, c);
+	settle();
+}
+
+static void
 pointer_outside(void)
 {
 	Window b = window(20, 1), a = window(200, 1);
+	unsigned int cm = ControlMask | Mod1Mask;
 
 	XMapWindow(dpy, b);
 	XMapWindow(dpy, a);
@@ -576,6 +706,40 @@ pointer_outside(void)
 	CHECK(focused(a) && pointer_at(b, 147, 50));
 	key(XK_h, Mod1Mask);
 	CHECK(attrs(a).x == 189 && focused(a) && pointer_at(a, -23, 50));
+
+	/* Keep signed offsets even when b covers the pointer. */
+	XResizeWindow(dpy, a, 225, 200);
+	settle();
+	CHECK(focused(a) && pointer_at(a, -35, 100));
+	XMoveWindow(dpy, b, 220, 260);
+	settle();
+	CHECK(focused(a) && pointer_at(a, -35, 100));
+	key(XK_F2, 0);
+	CHECK(focused(a) && pointer_at(a, -35, 100));
+	CHECK(pointer_at(b, 31, 38));
+	key(XK_f, cm);
+	CHECK(focused(a) && pointer_at(root, 0, 300));
+	key(XK_f, cm);
+	CHECK(focused(a) && pointer_at(a, -35, 100));
+
+	/* Both axes clip to the screen, then recover their offsets. */
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 270, -20);
+	key(XK_m, cm);
+	CHECK(focused(a) && pointer_at(root, 799, 0));
+	/* Place b at the destination before restoring a and its pointer. */
+	XMoveWindow(dpy, b, 540, 160);
+	key(XK_m, cm);
+	CHECK(focused(a) && pointer_at(a, 270, -20));
+	/* A passive grab on b still resizes the selection and returns over b. */
+	drag(b, Button2, 289 + 250, 201 + 150);
+	CHECK(attrs(a).width == 250 && attrs(b).width == 150);
+	CHECK(focused(a) && pointer_at(a, 300, -15));
+
+	/* Real crossings after the operation must still select a client. */
+	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 20, 20);
+	XWarpPointer(dpy, None, b, 0, 0, 0, 0, 20, 20);
+	settle();
+	CHECK(focused(b));
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, b);
 	settle();
@@ -970,6 +1134,9 @@ main(void)
 	pointer_geometry();
 	interactive_geometry();
 	resize_state();
+	configure_burst();
+	pointer_stacking();
+	background_crossings();
 	pointer_outside();
 	map_focus();
 	restore_focus();

@@ -468,6 +468,8 @@ void			 client_mtf(struct client_ctx *);
 struct client_ctx	*client_next(struct client_ctx *);
 struct client_ctx	*client_prev(struct client_ctx *);
 int			 client_ptr_capture(struct client_ctx *);
+int			 client_ptr_capture_geom(struct client_ctx *,
+			     const struct geom *, int);
 void			 client_ptr_restore(struct client_ctx *, int);
 void			 client_ptr_save(struct client_ctx *);
 void			 client_ptr_warp(struct client_ctx *);

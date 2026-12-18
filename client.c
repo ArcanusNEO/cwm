@@ -958,6 +958,13 @@ client_ptr_project(int pos, int oldsize, int size, int origin, int limit)
 int
 client_ptr_capture(struct client_ctx *cc)
 {
+	return client_ptr_capture_geom(cc, &cc->geom, cc->bwidth);
+}
+
+int
+client_ptr_capture_geom(struct client_ctx *cc, const struct geom *geom,
+    int border)
+{
 	struct screen_ctx	*sc = cc->sc;
 	struct geom		*a = &cc->ptr_anchor;
 	Window			 root, win;
@@ -967,23 +974,23 @@ client_ptr_capture(struct client_ctx *cc)
 	/* Focus, not the window under the pointer, owns the anchor. */
 	if (!(cc->flags & CLIENT_ACTIVE) ||
 	    (cc->flags & (CLIENT_HIDDEN | CLIENT_IGNORE)) ||
-	    cc->geom.w < 1 || cc->geom.h < 1 ||
+	    geom->w < 1 || geom->h < 1 ||
 	    !XQueryPointer(X_Dpy, sc->rootwin, &root, &win, &rx, &ry,
 	    &x, &y, &mask))
 		return 0;
 
 	/* Retain the fraction across rounding and temporary screen clipping. */
-	left = cc->geom.x + cc->bwidth;
-	top = cc->geom.y + cc->bwidth;
-	if (!a->w || client_ptr_project(a->x, a->w, cc->geom.w, left,
+	left = geom->x + border;
+	top = geom->y + border;
+	if (!a->w || client_ptr_project(a->x, a->w, geom->w, left,
 	    sc->view.w) != x) {
 		a->x = x - left;
-		a->w = cc->geom.w;
+		a->w = geom->w;
 	}
-	if (!a->h || client_ptr_project(a->y, a->h, cc->geom.h, top,
+	if (!a->h || client_ptr_project(a->y, a->h, geom->h, top,
 	    sc->view.h) != y) {
 		a->y = y - top;
-		a->h = cc->geom.h;
+		a->h = geom->h;
 	}
 	return 1;
 }
