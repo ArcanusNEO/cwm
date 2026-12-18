@@ -41,7 +41,7 @@ static void			 client_ignore_transients(struct client_ctx *);
 static void			 client_publish_visibility(struct client_ctx *, int,
 				     const xcb_get_property_cookie_t *);
 static void			 client_read_transient(struct client_ctx *);
-static void			 client_placement(struct client_ctx *);
+static void			 client_placement(struct client_ctx *, int);
 static void			 client_mwm_hints(struct client_ctx *);
 
 struct client_ctx *
@@ -88,7 +88,6 @@ client_init(Window win, struct screen_ctx *sc)
 	cc->geom.w = wattr.width;
 	cc->geom.h = wattr.height;
 	cc->colormap = wattr.colormap;
-	cc->obwidth = wattr.border_width;
 	cc->bwidth = Conf.bwidth;
 
 	client_set_name(cc);
@@ -103,13 +102,13 @@ client_init(Window win, struct screen_ctx *sc)
 
 	if (cc->flags & CLIENT_IGNORE)
 		cc->bwidth = 0;
-	cc->sbwidth = cc->bwidth;
+	cc->obwidth = cc->bwidth;
 	cc->ptr.x = cc->geom.w / 2;
 	cc->ptr.y = cc->geom.h / 2;
 	cc->ptr_anchor = (struct geom){0};
 
 	if (wattr.map_state != IsViewable) {
-		client_placement(cc);
+		client_placement(cc, wattr.border_width);
 		client_apply_geom(cc);
 		if (cc->initial_state)
 			xu_set_wm_state(cc->win, cc->initial_state);
@@ -119,9 +118,6 @@ client_init(Window win, struct screen_ctx *sc)
 	    EnterWindowMask | PropertyChangeMask | KeyReleaseMask);
 
 	XAddToSaveSet(X_Dpy, cc->win);
-
-	/* Notify client of its configuration. */
-	client_config(cc);
 
 	TAILQ_INSERT_TAIL(&sc->clientq, cc, entry);
 	TAILQ_INSERT_TAIL(&sc->mapq, cc, map_entry);
@@ -143,6 +139,13 @@ client_init(Window win, struct screen_ctx *sc)
 			client_map(cc);
 		else
 			client_show(cc);
+	}
+
+	/* On restart, report the content origin after applying the new border. */
+	if (scanning) {
+		if (cc->flags & CLIENT_HIDDEN)
+			client_draw_border(cc);
+		client_config(cc);
 	}
 
 	if (mapped) {
@@ -403,23 +406,21 @@ client_toggle_sticky(struct client_ctx *cc)
 	xu_ewmh_set_net_wm_state(cc);
 }
 
-/* A client can change its saved border even while fullscreen. */
-unsigned int
+/* Refit a maximized axis if the work area changed while fullscreen. */
+static void
 client_refit_axis(struct client_ctx *cc)
 {
 	struct geom	area;
 	int		axis = cc->flags & CLIENT_MAXFLAGS;
 
 	if (axis != CLIENT_HMAXIMIZED && axis != CLIENT_VMAXIMIZED)
-		return 0;
+		return;
 	area = screen_area(cc->sc, cc->geom.x + cc->geom.w / 2,
 	    cc->geom.y + cc->geom.h / 2, 1);
-	if (axis == CLIENT_HMAXIMIZED) {
+	if (axis == CLIENT_HMAXIMIZED)
 		cc->geom.w = MAX(1, area.w - 2LL * cc->bwidth);
-		return CWWidth;
-	}
-	cc->geom.h = MAX(1, area.h - 2LL * cc->bwidth);
-	return CWHeight;
+	else
+		cc->geom.h = MAX(1, area.h - 2LL * cc->bwidth);
 }
 
 void
@@ -459,7 +460,7 @@ client_toggle_fullscreen(struct client_ctx *cc)
 	follow = client_ptr_capture(cc);
 	if (cc->flags & CLIENT_FULLSCREEN) {
 		if ((cc->flags & CLIENT_MAXFLAGS) != CLIENT_MAXIMIZED)
-			cc->bwidth = cc->sbwidth;
+			cc->bwidth = cc->obwidth;
 		cc->geom = cc->fullgeom;
 		cc->flags &= ~(CLIENT_FULLSCREEN | CLIENT_FREEZE);
 		client_refit_axis(cc);
@@ -495,7 +496,7 @@ client_toggle_maximize(struct client_ctx *cc)
 
 	follow = client_ptr_capture(cc);
 	if ((cc->flags & CLIENT_MAXFLAGS) == CLIENT_MAXIMIZED) {
-		cc->bwidth = cc->sbwidth;
+		cc->bwidth = cc->obwidth;
 		cc->geom = cc->savegeom;
 		cc->flags &= ~CLIENT_MAXIMIZED;
 		goto resize;
@@ -550,7 +551,7 @@ client_toggle_vmaximize(struct client_ctx *cc)
 		cc->flags &= ~CLIENT_VMAXIMIZED;
 		/* Refit the width as the border returns. */
 		if (cc->flags & CLIENT_HMAXIMIZED) {
-			cc->bwidth = cc->sbwidth;
+			cc->bwidth = cc->obwidth;
 			cc->geom.w = area.w - (cc->bwidth * 2);
 		}
 		goto resize;
@@ -596,7 +597,7 @@ client_toggle_hmaximize(struct client_ctx *cc)
 		cc->flags &= ~CLIENT_HMAXIMIZED;
 		/* Refit the height as the border returns. */
 		if (cc->flags & CLIENT_VMAXIMIZED) {
-			cc->bwidth = cc->sbwidth;
+			cc->bwidth = cc->obwidth;
 			cc->geom.h = area.h - (cc->bwidth * 2);
 		}
 		goto resize;
@@ -625,7 +626,7 @@ client_resize(struct client_ctx *cc, int reset)
 		return;
 	/* Ordinary resizes need no round trip to update _NET_WM_STATE. */
 	if (reset && (cc->flags & (CLIENT_FULLSCREEN | CLIENT_MAXFLAGS))) {
-		cc->bwidth = cc->sbwidth;
+		cc->bwidth = cc->obwidth;
 		if (cc->flags & CLIENT_FULLSCREEN)
 			cc->flags &= ~(CLIENT_FULLSCREEN | CLIENT_FREEZE);
 		cc->flags &= ~CLIENT_MAXIMIZED;
@@ -930,11 +931,12 @@ client_config(struct client_ctx *cc)
 	cn.type = ConfigureNotify;
 	cn.event = cc->win;
 	cn.window = cc->win;
-	cn.x = cc->geom.x;
-	cn.y = cc->geom.y;
+	/* Report the content rectangle; the border belongs to cwm. */
+	cn.x = cc->geom.x + cc->bwidth;
+	cn.y = cc->geom.y + cc->bwidth;
 	cn.width = cc->geom.w;
 	cn.height = cc->geom.h;
-	cn.border_width = cc->bwidth;
+	cn.border_width = 0;
 	cn.above = None;
 	cn.override_redirect = 0;
 
@@ -958,14 +960,8 @@ client_ptr_project(int pos, int oldsize, int size, int origin, int limit)
 int
 client_ptr_capture(struct client_ctx *cc)
 {
-	return client_ptr_capture_geom(cc, &cc->geom, cc->bwidth);
-}
-
-int
-client_ptr_capture_geom(struct client_ctx *cc, const struct geom *geom,
-    int border)
-{
 	struct screen_ctx	*sc = cc->sc;
+	const struct geom	*geom = &cc->geom;
 	struct geom		*a = &cc->ptr_anchor;
 	Window			 root, win;
 	unsigned int		 mask;
@@ -980,8 +976,8 @@ client_ptr_capture_geom(struct client_ctx *cc, const struct geom *geom,
 		return 0;
 
 	/* Retain the fraction across rounding and temporary screen clipping. */
-	left = geom->x + border;
-	top = geom->y + border;
+	left = geom->x + cc->bwidth;
+	top = geom->y + cc->bwidth;
 	if (!a->w || client_ptr_project(a->x, a->w, geom->w, left,
 	    sc->view.w) != x) {
 		a->x = x - left;
@@ -1264,16 +1260,16 @@ client_set_name(struct client_ctx *cc)
 }
 
 static void
-client_placement(struct client_ctx *cc)
+client_placement(struct client_ctx *cc, int initial_border)
 {
 	struct screen_ctx	*sc = cc->sc;
 
 	/* Ignored windows keep their position; only fix edge alignment. */
 	if (cc->flags & CLIENT_IGNORE) {
-		if (((cc->obwidth * 2) + cc->geom.x + cc->geom.w) == sc->view.w)
-			cc->geom.x += cc->obwidth * 2;
-		if (((cc->obwidth * 2) + cc->geom.y + cc->geom.h) == sc->view.h)
-			cc->geom.y += cc->obwidth * 2;
+		if (cc->geom.x + cc->geom.w + 2 * initial_border == sc->view.w)
+			cc->geom.x += 2 * initial_border;
+		if (cc->geom.y + cc->geom.h + 2 * initial_border == sc->view.h)
+			cc->geom.y += 2 * initial_border;
 		return;
 	}
 
@@ -1450,7 +1446,7 @@ client_inherit_ignore(struct client_ctx *cc, struct client_ctx *tc)
 	}
 	cc->flags &= ~(CLIENT_FULLSCREEN | CLIENT_MAXFLAGS | CLIENT_STICKY);
 	cc->flags |= CLIENT_IGNORE | CLIENT_FREEZE;
-	cc->bwidth = tc->bwidth;
+	cc->bwidth = cc->obwidth = tc->bwidth;
 	if (resize)
 		client_apply_geom(cc);
 }
@@ -1600,11 +1596,11 @@ client_tile(struct client_ctx *cc, int vertical)
 
 	region = client_tile_region(cc);
 	area = region ? region->work : sc->work;
-	if (2LL * cc->sbwidth >= MIN(area.w, area.h))
+	if (2LL * cc->obwidth >= MIN(area.w, area.h))
 		return;
 
 	/* Size the master in content pixels, then split the outer rectangles. */
-	border = 2 * cc->sbwidth;
+	border = 2 * cc->obwidth;
 	size = (vertical ? area.w : area.h) - border;
 	pct = vertical ? Conf.vtile : Conf.htile;
 	if (pct > 0)
@@ -1654,7 +1650,7 @@ client_tile(struct client_ctx *cc, int vertical)
 			tiles[i].geom = peer;
 			peer.x += peer.w;
 		}
-		if (2LL * ci->sbwidth >= MIN(peer.w, peer.h))
+		if (2LL * ci->obwidth >= MIN(peer.w, peer.h))
 			goto out;
 	}
 	active = client_current(sc);
@@ -1663,8 +1659,8 @@ client_tile(struct client_ctx *cc, int vertical)
 	for (i = 0; i <= n; i++) {
 		ci = tiles[i].cc;
 		ci->geom = tiles[i].geom;
-		ci->geom.w -= 2 * ci->sbwidth;
-		ci->geom.h -= 2 * ci->sbwidth;
+		ci->geom.w -= 2 * ci->obwidth;
+		ci->geom.h -= 2 * ci->obwidth;
 		client_resize(ci, 1);
 	}
 	if (active)

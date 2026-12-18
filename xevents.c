@@ -135,9 +135,8 @@ xev_handle_configurerequest(XEvent *ee)
 	struct screen_ctx	*sc;
 	XWindowChanges		 wc;
 	XEvent			 next;
-	struct geom		 old;
 	const unsigned long	 stack = CWStackMode | CWSibling;
-	int			 border, changed = 0, follow = 0, n;
+	int			 changed = 0, follow = 0, n;
 
 	LOG_DEBUG3("window: 0x%lx", e->window);
 
@@ -156,57 +155,37 @@ xev_handle_configurerequest(XEvent *ee)
 	}
 
 	sc = cc->sc;
-	old = cc->geom;
-	border = cc->bwidth;
 	for (n = 1; ; n++) {
-		if (e->value_mask & CWWidth)
-			cc->geom.w = e->width;
-		if (e->value_mask & CWHeight)
-			cc->geom.h = e->height;
-		if (e->value_mask & CWX)
-			cc->geom.x = e->x;
-		if (e->value_mask & CWY)
-			cc->geom.y = e->y;
-		if (e->value_mask & CWBorderWidth) {
-			cc->sbwidth = e->border_width;
-			/* Maximized and full-screen windows stay borderless. */
-			if (!(cc->flags & CLIENT_FULLSCREEN) &&
-			    (cc->flags & CLIENT_MAXFLAGS) != CLIENT_MAXIMIZED) {
-				cc->bwidth = e->border_width;
-				e->value_mask |= client_refit_axis(cc);
-			}
-		}
+		/* Only cwm changes the border of a managed window. */
+		e->value_mask &= ~CWBorderWidth;
+		wc.x = (e->value_mask & CWX) ? e->x : cc->geom.x;
+		wc.y = (e->value_mask & CWY) ? e->y : cc->geom.y;
+		wc.width = (e->value_mask & CWWidth) ? e->width : cc->geom.w;
+		wc.height = (e->value_mask & CWHeight) ? e->height : cc->geom.h;
+		wc.border_width = cc->bwidth;
 		if (e->value_mask & CWSibling)
 			wc.sibling = e->above;
 		if (e->value_mask & CWStackMode)
 			wc.stack_mode = e->detail;
 
-		if ((e->value_mask & CWX) && cc->geom.x == 0 &&
-		    cc->geom.w >= sc->view.w)
-			cc->geom.x -= cc->bwidth;
-
-		if ((e->value_mask & CWY) && cc->geom.y == 0 &&
-		    cc->geom.h >= sc->view.h)
-			cc->geom.y -= cc->bwidth;
-
-		wc.x = cc->geom.x;
-		wc.y = cc->geom.y;
-		wc.width = cc->geom.w;
-		wc.height = cc->geom.h;
-		wc.border_width = cc->bwidth;
+		if ((e->value_mask & CWX) && wc.x == 0 && wc.width >= sc->view.w)
+			wc.x -= cc->bwidth;
+		if ((e->value_mask & CWY) && wc.y == 0 && wc.height >= sc->view.h)
+			wc.y -= cc->bwidth;
 
 		client_clamp_stacking(cc, &e->value_mask, &wc);
 		if (e->value_mask & CWStackMode)
 			sc->stacking_dirty = 1;
 
 		/* Query once, using the geometry before the first real change. */
-		if (!changed && (old.x != cc->geom.x || old.y != cc->geom.y ||
-		    old.w != cc->geom.w || old.h != cc->geom.h ||
-		    border != cc->bwidth)) {
+		if (!changed && (wc.x != cc->geom.x || wc.y != cc->geom.y ||
+		    wc.width != cc->geom.w || wc.height != cc->geom.h)) {
 			changed = 1;
-			follow = client_ptr_capture_geom(cc, &old, border);
+			follow = client_ptr_capture(cc);
 		}
-		XConfigureWindow(X_Dpy, cc->win, e->value_mask, &wc);
+		cc->geom = (struct geom){wc.x, wc.y, wc.width, wc.height};
+		if (e->value_mask)
+			XConfigureWindow(X_Dpy, cc->win, e->value_mask, &wc);
 		client_config(cc);
 
 		/*

@@ -1,4 +1,5 @@
 /* Exercise public X11 behavior on a private two-screen display. */
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -225,6 +226,65 @@ desktop_names(void)
 }
 
 static void
+border_policy(void)
+{
+	Window a = window(30, 1), m = window(300, 1), p;
+	Atom motif = atom("_MOTIF_WM_HINTS");
+	unsigned long hints[] = { 2, 0, 0, 0, 0 };
+	XWindowChanges wc = { .x = 70, .width = 200, .border_width = 9 };
+	XEvent e;
+
+	XMapWindow(dpy, a);
+	settle();
+	XSelectInput(dpy, a, StructureNotifyMask);
+	XSetWindowBorderWidth(dpy, a, 0);
+	settle();
+	CHECK(attrs(a).border_width == 3 && attrs(a).x == 30);
+	CHECK(XCheckTypedWindowEvent(dpy, a, ConfigureNotify, &e));
+	CHECK(e.xconfigure.send_event && e.xconfigure.border_width == 0);
+	CHECK(e.xconfigure.x == 33 && e.xconfigure.y == 43);
+	CHECK(e.xconfigure.width == 150 && e.xconfigure.height == 100);
+	CHECK(!XCheckTypedWindowEvent(dpy, a, ConfigureNotify, &e));
+
+	/* Reject only the border in a mixed request. */
+	XConfigureWindow(dpy, a, CWX | CWWidth | CWBorderWidth, &wc);
+	settle();
+	CHECK(attrs(a).x == 70 && attrs(a).width == 200);
+	CHECK(attrs(a).border_width == 3);
+	key(XK_m, ControlMask | Mod1Mask);
+	XSetWindowBorderWidth(dpy, a, 7);
+	settle();
+	CHECK(attrs(a).border_width == 0);
+	key(XK_m, ControlMask | Mod1Mask);
+	CHECK(attrs(a).border_width == 3);
+
+	XChangeProperty(dpy, m, motif, motif, 32, PropModeReplace,
+	    (unsigned char *)hints, 5);
+	XMapWindow(dpy, m);
+	settle();
+	XSetWindowBorderWidth(dpy, m, 7);
+	settle();
+	CHECK(attrs(m).border_width == 0);
+	key(XK_f, ControlMask | Mod1Mask);
+	key(XK_f, ControlMask | Mod1Mask);
+	CHECK(attrs(m).border_width == 0);
+
+	/* Only initial placement uses the panel's original 4-pixel border. */
+	p = XCreateSimpleWindow(dpy, root, 642, 492, 150, 100, 4, 0, 0);
+	XStoreName(dpy, p, "panel");
+	XMapWindow(dpy, p);
+	settle();
+	XSetWindowBorderWidth(dpy, p, 7);
+	settle();
+	CHECK(attrs(p).border_width == 0);
+	CHECK(attrs(p).x == 650 && attrs(p).y == 500);
+	XDestroyWindow(dpy, p);
+	XDestroyWindow(dpy, m);
+	XDestroyWindow(dpy, a);
+	settle();
+}
+
+static void
 restart_binding(void)
 {
 	Atom check = atom("_NET_SUPPORTING_WM_CHECK");
@@ -241,34 +301,83 @@ restart_binding(void)
 }
 
 static void
+border_restart(pid_t wm, const char *config)
+{
+	Window a = window(30, 1), b = window(300, 1), c = window(500, 1);
+	Atom vert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
+	Atom full = atom("_NET_WM_STATE_FULLSCREEN");
+	FILE *fp;
+	XEvent e;
+	int notified = 0;
+
+	XMapWindow(dpy, a);
+	XMapWindow(dpy, b);
+	XMapWindow(dpy, c);
+	send(b, state, 1, vert, None);
+	send(c, state, 1, full, None);
+	settle();
+	CHECK(attrs(a).border_width == 3 && attrs(b).height == 594);
+	CHECK(attrs(c).border_width == 0);
+	XSelectInput(dpy, a, StructureNotifyMask);
+	CHECK((fp = fopen(config, "a")) != NULL);
+	CHECK(fputs("borderwidth 5\ngap 0 0 18 0\n", fp) >= 0);
+	CHECK(fclose(fp) == 0);
+	CHECK(wm > 1 && kill(wm, SIGHUP) == 0);
+	while (attrs(a).border_width != 5) {
+		/* Wake the event loop if SIGHUP arrived just before poll(). */
+		XMoveWindow(dpy, fence, 0, 0);
+		usleep(1000);
+	}
+	settle();
+	while (XCheckTypedWindowEvent(dpy, a, ConfigureNotify, &e)) {
+		notified = e.xconfigure.send_event;
+		if (notified) {
+			CHECK(e.xconfigure.x == 35 && e.xconfigure.y == 45);
+			CHECK(e.xconfigure.border_width == 0);
+		}
+	}
+	CHECK(notified);
+	CHECK(attrs(b).border_width == 5 && attrs(b).height == 590);
+	CHECK(attrs(c).border_width == 0);
+	send(c, state, 0, full, None);
+	settle();
+	CHECK(attrs(c).border_width == 5);
+	XDestroyWindow(dpy, a);
+	XDestroyWindow(dpy, b);
+	XDestroyWindow(dpy, c);
+	settle();
+}
+
+static void
 oversized_placement(void)
 {
 	Window w = XCreateSimpleWindow(dpy, root, 0, 0, 1000, 800, 0, 0, 0);
 	XWindowAttributes a;
 
+	/* After restart the work area starts at x=18 and borders are 5px. */
 	XMapWindow(dpy, w);
 	settle();
 	a = attrs(w);
-	CHECK(a.x == 0 && a.y == 0 && a.border_width == 3);
-	CHECK(a.width == 794 && a.height == 594);
+	CHECK(a.x == 18 && a.y == 0 && a.border_width == 5);
+	CHECK(a.width == 772 && a.height == 590);
 	XDestroyWindow(dpy, w);
 	settle();
 }
 
 static void
-tile_at_edge(void)
+tile_with_gap(void)
 {
-	Window a = window(-1, 1), b = window(400, 1);
+	Window a = window(0, 1), b = window(400, 1);
 
-	/* The peer's center is on this monitor despite its negative X. */
+	/* The peer starts in the 18-pixel gap on the master's monitor. */
 	XMapWindow(dpy, a);
 	XMapWindow(dpy, b);
 	settle();
-	CHECK(attrs(a).x == -1 && focused(b));
+	CHECK(attrs(a).x == 0 && focused(b));
 	key(XK_F3, 0);
-	CHECK(attrs(b).x == 0 && attrs(b).width == 397);
-	CHECK(attrs(a).x == 403 && attrs(a).width == 391);
-	CHECK(attrs(a).height == 594 && attrs(b).height == 594);
+	CHECK(attrs(b).x == 18 && attrs(b).width == 386);
+	CHECK(attrs(a).x == 414 && attrs(a).width == 376);
+	CHECK(attrs(a).height == 590 && attrs(b).height == 590);
 	XDestroyWindow(dpy, a);
 	XDestroyWindow(dpy, b);
 	settle();
@@ -479,8 +588,8 @@ pointer_geometry(void)
 	CHECK(pointer_at(a, 180, 30));
 	XSetWindowBorderWidth(dpy, a, 7);
 	settle();
-	CHECK(pointer_at(a, 180, 30));
-	drag(a, Button2, 50 + 7 + 200, 60 + 7 + 250);
+	CHECK(attrs(a).border_width == 3 && pointer_at(a, 180, 30));
+	drag(a, Button2, 50 + 3 + 200, 60 + 3 + 250);
 	CHECK(attrs(a).width == 200 && attrs(a).height == 250);
 	CHECK(pointer_at(a, 120, 50));
 
@@ -494,7 +603,7 @@ pointer_geometry(void)
 
 	XMoveWindow(dpy, a, -150, 60);
 	settle();
-	CHECK(pointer_at(root, 0, 117));
+	CHECK(pointer_at(root, 0, 113));
 	XDestroyWindow(dpy, a);
 	settle();
 }
@@ -596,7 +705,7 @@ configure_burst(void)
 	XSelectInput(dpy, a, StructureNotifyMask);
 	XWarpPointer(dpy, None, a, 0, 0, 0, 0, 30, 75);
 
-	/* Cross two batch boundaries, including a no-op and a border change. */
+	/* Cross two batch boundaries, including a no-op and a denied border. */
 	XGrabServer(dpy);
 	for (i = 0; i <= 130; i++)
 		XMoveResizeWindow(dpy, a, 30 + i, 40, 150 + i, 100);
@@ -608,8 +717,8 @@ configure_burst(void)
 		if (!e.xconfigure.send_event)
 			continue;
 		i = n < 131 ? n : 130;
-		CHECK(e.xconfigure.x == 30 + i && e.xconfigure.width == 150 + i);
-		CHECK(e.xconfigure.border_width == (n < 131 ? 3 : 7));
+		CHECK(e.xconfigure.x == 33 + i && e.xconfigure.y == 43);
+		CHECK(e.xconfigure.width == 150 + i && e.xconfigure.border_width == 0);
 		n++;
 	}
 	CHECK(n == 132);
@@ -870,13 +979,13 @@ focus_and_geometry(void)
 	XSetWindowBorderWidth(dpy, a, 9);
 	send(a, state, 0, full, None);
 	settle();
-	CHECK(attrs(a).height == 582 && attrs(a).border_width == 9);
+	CHECK(attrs(a).height == 594 && attrs(a).border_width == 3);
 	send(a, state, 1, freeze, None);
 	key(XK_F1, 0);
 	CHECK(attrs(a).width == 150 && attrs(b).height == 100);
 	send(a, state, 0, freeze, None);
 	key(XK_F1, 0);
-	CHECK(attrs(a).width == 782 && attrs(b).height != 100);
+	CHECK(attrs(a).width == 794 && attrs(b).height != 100);
 
 	XStoreName(dpy, p, "panel");
 	XSetWMHints(dpy, p, &hints);
@@ -1108,8 +1217,9 @@ visibility(void)
 }
 
 int
-main(void)
+main(int argc, char **argv)
 {
+	CHECK(argc == 3);
 	alarm(20);
 	CHECK((dpy = XOpenDisplay(NULL)) != NULL);
 	CHECK(ScreenCount(dpy) == 2);
@@ -1127,6 +1237,7 @@ main(void)
 	clients = atom("_NET_CLIENT_LIST");
 	stack = atom("_NET_CLIENT_LIST_STACKING");
 	desktop_names();
+	border_policy();
 	cycle_and_reactivate();
 	window_menus();
 	group_bindings();
@@ -1145,8 +1256,9 @@ main(void)
 	screens();
 	stacking();
 	restart_binding();
+	border_restart(atoi(argv[1]), argv[2]);
 	oversized_placement();
-	tile_at_edge();
+	tile_with_gap();
 	visibility();
 	XCloseDisplay(dpy);
 	puts("X11 checks passed");

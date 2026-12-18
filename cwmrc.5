@@ -127,6 +127,12 @@ may be taken from the
 .It Ic borderwidth Ar pixels
 Set the window border width to
 .Ar pixels .
+Once
+.Xr cwm 1
+manages a window, it ignores client requests to change the border width.
+Ignored windows and windows requesting no border via
+.Dv _MOTIF_WM_HINTS
+remain borderless.
 .It Ic color activeborder Ar color
 Set the color of the active border.
 .It Ic color font Ar color

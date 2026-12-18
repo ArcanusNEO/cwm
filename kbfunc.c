@@ -240,7 +240,7 @@ kbfunc_client_resize_kb(void *ctx, struct cargs *cargs)
 	follow = client_ptr_capture(cc);
 	/* Keep the outer size as a full maximize's border returns. */
 	if ((cc->flags & CLIENT_MAXFLAGS) == CLIENT_MAXIMIZED)
-		inset = 2 * (cc->sbwidth - cc->bwidth);
+		inset = 2 * (cc->obwidth - cc->bwidth);
 	w = cc->geom.w + (long long)mx * cc->hint.incw - inset;
 	h = cc->geom.h + (long long)my * cc->hint.inch - inset;
 	/* Keyboard steps already include the increment; do not round again. */
@@ -273,7 +273,7 @@ kbfunc_client_resize_mb(void *ctx, struct cargs *cargs)
 
 	/* Start on the border that client_resize(cc, 1) restores. */
 	if ((cc->flags & CLIENT_MAXFLAGS) == CLIENT_MAXIMIZED)
-		shrink = cc->sbwidth - cc->bwidth;
+		shrink = cc->obwidth - cc->bwidth;
 
 	client_raise(cc);
 
@@ -293,8 +293,8 @@ kbfunc_client_resize_mb(void *ctx, struct cargs *cargs)
 			break;
 		w = cc->geom.w;
 		h = cc->geom.h;
-		cc->geom.w = kbfunc_resize_dim(x - cc->geom.x - cc->sbwidth);
-		cc->geom.h = kbfunc_resize_dim(y - cc->geom.y - cc->sbwidth);
+		cc->geom.w = kbfunc_resize_dim(x - cc->geom.x - cc->obwidth);
+		cc->geom.h = kbfunc_resize_dim(y - cc->geom.y - cc->obwidth);
 		client_apply_sizehints(cc);
 		cc->geom.w = kbfunc_resize_dim(cc->geom.w);
 		cc->geom.h = kbfunc_resize_dim(cc->geom.h);
