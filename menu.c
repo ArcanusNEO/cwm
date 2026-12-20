@@ -293,19 +293,28 @@ menu_handle_key(XEvent *e, struct menu_ctx *mc, struct menu_q *menuq,
 					strlen(mi->text))) == 0)
 				return menu_complete_path(mc);
 
-			/*
-			 * Put common prefix of the results into searchstr
-			 */
-			(void)strlcpy(mc->searchstr,
-					mi->text, sizeof(mc->searchstr));
-			while ((mi = TAILQ_NEXT(mi, resultentry)) != NULL) {
-				i = 0;
-				while (tolower(mc->searchstr[i]) ==
-					       tolower(mi->text[i]))
-					i++;
-				mc->searchstr[i] = '\0';
+			if (mi->text[0] != '\0') {
+				/*
+				 * Put common prefix of the results into
+				 * searchstr.
+				 */
+				(void)strlcpy(mc->searchstr,
+				    mi->text, sizeof(mc->searchstr));
+				while ((mi = TAILQ_NEXT(mi,
+				    resultentry)) != NULL) {
+					i = 0;
+					while (i < MENU_MAXENTRY &&
+					    mc->searchstr[i] != '\0' &&
+					    mi->text[i] != '\0' &&
+					    tolower((unsigned char)
+					    mc->searchstr[i]) ==
+					    tolower((unsigned char)
+					    mi->text[i]))
+						i++;
+					mc->searchstr[i] = '\0';
+				}
+				mc->changed = 1;
 			}
-			mc->changed = 1;
 		}
 		break;
 	case CTL_ALL:
