@@ -181,15 +181,15 @@ xev_handle_configurerequest(XEvent *ee)
 		XConfigureWindow(X_Dpy, cc->win, e->value_mask, &wc);
 		client_config(cc);
 	} else {
-		/* let it do what it wants, it'll be ours when we map it. */
+		/* Honor geometry before mapping, but ignore stacking requests. */
+		e->value_mask &= ~(CWStackMode | CWSibling);
+		if (!e->value_mask)
+			return;
 		wc.x = e->x;
 		wc.y = e->y;
 		wc.width = e->width;
 		wc.height = e->height;
 		wc.border_width = e->border_width;
-		wc.stack_mode = Above;
-		e->value_mask &= ~CWStackMode;
-
 		XConfigureWindow(X_Dpy, e->window, e->value_mask, &wc);
 	}
 }

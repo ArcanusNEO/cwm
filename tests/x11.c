@@ -769,11 +769,17 @@ screens(void)
 static void
 stacking(void)
 {
-	Window a = window(30, 1), b = window(350, 1), c, popup[5];
+	Window a = window(10, 1), b = window(350, 1), c, popup[5];
 	XSetWindowAttributes wa = { .override_redirect = True };
+	XWindowChanges before = { .x = 30, .sibling = b, .stack_mode = Above };
 	XWindowChanges wc = { .stack_mode = TopIf };
 	unsigned long one = 1;
 	int i;
+
+	/* Ignoring a sibling restack before mapping must preserve the move. */
+	XConfigureWindow(dpy, a, CWX | CWSibling | CWStackMode, &before);
+	settle();
+	CHECK(attrs(a).x == 30);
 
 	XChangeProperty(dpy, a, group, XA_CARDINAL, 32, PropModeReplace,
 	    (unsigned char *)&one, 1);
