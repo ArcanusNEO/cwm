@@ -759,7 +759,7 @@ kbfunc_menu_ssh(void *ctx, struct cargs *cargs)
 	}
 	free(lbuf);
 	if (ferror(fp))
-		err(1, "%s", path);
+		warn("%s", Conf.known_hosts);
 	(void)fclose(fp);
 menu:
 	if ((mi = menu_filter(sc, &menuq, "ssh", NULL, mflags,
