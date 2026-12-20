@@ -408,7 +408,7 @@ conf_wm_add(struct conf *c, const char *name, const char *path)
 	wm->name = xstrdup(name);
 	wm->path = xstrdup(path);
 
-	TAILQ_FOREACH_SAFE(wmtmp, &c->cmdq, entry, wmnxt) {
+	TAILQ_FOREACH_SAFE(wmtmp, &c->wmq, entry, wmnxt) {
 		if (strcmp(wmtmp->name, name) == 0) {
 			TAILQ_REMOVE(&c->wmq, wmtmp, entry);
 			free(wmtmp->name);
