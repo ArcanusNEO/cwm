@@ -24,6 +24,7 @@
 #include <err.h>
 #include <errno.h>
 #include <limits.h>
+#include <paths.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,8 +40,11 @@ u_spawn(char *argstr)
 {
 	switch (fork()) {
 	case 0:
-		u_exec(argstr);
-		exit(1);
+		if (freopen(_PATH_DEVNULL, "r", stdin) == NULL)
+			warn("%s", _PATH_DEVNULL);
+		else
+			u_exec(argstr);
+		_exit(1);
 	case -1:
 		warn("fork");
 	default:
